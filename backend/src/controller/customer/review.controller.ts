@@ -19,14 +19,8 @@ function customerId(request: Request): number {
   return request.user.id;
 }
 
-function numericId(value: unknown, label: string): number {
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0)
-    throw new AppError(400, 'Periksa kembali data yang dikirim.', 'VALIDATION_ERROR', {
-      id: `${label} tidak valid.`,
-    });
-  return id;
-}
+import { numericId } from '../resource-validation.js';
+
 
 function reviewInput(body: Record<string, unknown>): { rating: number; comment: string | null } {
   const rating = Number(body.rating);

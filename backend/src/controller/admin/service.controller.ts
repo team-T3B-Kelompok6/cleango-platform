@@ -11,17 +11,8 @@ import {
   type ServiceInput,
 } from '../../model/service.model.js';
 
-function positiveId(value: unknown, field: string): number {
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, `${field} tidak valid`);
-  return id;
-}
+import { positiveId, optionalText, requireChanges } from '../resource-validation.js';
 
-function optionalText(value: unknown, field: string): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value !== 'string') throw new AppError(400, `${field} harus berupa teks`);
-  return value.trim();
-}
 
 function serviceInput(body: Record<string, unknown>, partial: boolean): Partial<ServiceInput> {
   const input: Partial<ServiceInput> = {};

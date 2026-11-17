@@ -31,14 +31,8 @@ function adminId(request: Request): number {
   return request.user.id;
 }
 
-function positiveId(value: unknown, label: string): number {
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0)
-    throw new AppError(400, 'Periksa kembali data yang dikirim.', 'VALIDATION_ERROR', {
-      id: `${label} tidak valid.`,
-    });
-  return id;
-}
+import { positiveId } from '../resource-validation.js';
+
 
 export async function getSummary(
   request: Request,

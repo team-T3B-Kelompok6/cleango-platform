@@ -8,12 +8,7 @@ import {
   updateCategoryById,
   type CategoryInput,
 } from '../../model/category.model.js';
-
-function numericId(value: unknown): number {
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'ID kategori tidak valid');
-  return id;
-}
+import { numericId } from '../resource-validation.js';
 
 function optionalText(value: unknown, field: string): string | null {
   if (value === null || value === undefined || value === '') return null;
@@ -46,7 +41,7 @@ export async function getCategories(_request: Request, response: Response, next:
 
 export async function getCategoryDetail(request: Request, response: Response, next: NextFunction): Promise<void> {
   try {
-    const category = await findCategoryById(numericId(request.params.id), false);
+    const category = await findCategoryById(numericId(request.params.id, 'ID kategori'), false);
     if (!category || category.resource !== 'services')
       throw new AppError(404, 'Kategori tidak ditemukan');
     response.status(200).json({ data: category });
@@ -62,11 +57,11 @@ export async function createCategory(request: Request, response: Response, next:
 
 export async function updateCategory(request: Request, response: Response, next: NextFunction): Promise<void> {
   try {
-    const existing = await findCategoryById(numericId(request.params.id), false);
+    const existing = await findCategoryById(numericId(request.params.id, 'ID kategori'), false);
     if (!existing || existing.resource !== 'services')
       throw new AppError(404, 'Kategori tidak ditemukan');
     const category = await updateCategoryById(
-      numericId(request.params.id),
+      numericId(request.params.id, 'ID kategori'),
       categoryInput(request.body as Record<string, unknown>, true),
     );
     if (!category) throw new AppError(404, 'Kategori tidak ditemukan');
@@ -78,7 +73,7 @@ export async function deleteCategory(request: Request, response: Response, next:
   try {
     const deleteServices = request.query.deleteServices === 'true';
     const result = await deleteResourceCategoryById(
-      numericId(request.params.id),
+      numericId(request.params.id, 'ID kategori'),
       { deleteServices },
     );
     if (result === 'not_found') throw new AppError(404, 'Kategori tidak ditemukan');

@@ -9,12 +9,7 @@ import {
   listServiceReviews,
 } from '../../model/service.model.js';
 import { resolveBookableServiceId } from '../../model/booking.model.js';
-
-function numericId(value: unknown, field: string): number {
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, `${field} tidak valid`);
-  return id;
-}
+import { numericId } from '../resource-validation.js';
 
 export async function getServices(request: Request, response: Response, next: NextFunction): Promise<void> {
   try {
