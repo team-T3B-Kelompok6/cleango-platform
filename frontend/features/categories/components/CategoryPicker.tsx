@@ -20,6 +20,7 @@ export function CategoryPicker({
   const id = useId();
   const close = useDialogClose();
   const selected = categories.find((category) => category.id === selectedId);
+  const creating = selectedId === '__new__';
   return (
     <>
       <div className="border-b border-line px-24 pt-20 pb-16">
@@ -30,7 +31,7 @@ export function CategoryPicker({
           id={id}
           className={inputClass}
           value={selectedId}
-          disabled={busy || !categories.length}
+          disabled={busy}
           onChange={(event) => setSelectedId(event.target.value)}
         >
           <option value="">
@@ -43,6 +44,9 @@ export function CategoryPicker({
               {resource === 'services' ? 'layanan' : 'FAQ'})
             </option>
           ))}
+          <option value="__new__">
+            + Tambah kategori {resource === 'services' ? 'layanan' : 'FAQ'} baru
+          </option>
         </select>
       </div>
       {selected ? (
@@ -52,13 +56,15 @@ export function CategoryPicker({
           category={selected}
           onBusy={setBusy}
         />
+      ) : creating ? (
+        <CategoryForm key="new" resource={resource} onBusy={setBusy} />
       ) : (
         <>
           <DialogBody>
             <p className={helpClass}>
               {categories.length
-                ? 'Pilih kategori untuk mengubah nama, ikon, atau menghapusnya.'
-                : `Belum ada kategori ${resource === 'services' ? 'layanan' : 'FAQ'}.`}
+                ? 'Pilih kategori untuk mengubah nama, ikon, atau menghapusnya, atau tambah kategori baru.'
+                : `Belum ada kategori ${resource === 'services' ? 'layanan' : 'FAQ'}. Pilih “Tambah kategori baru” untuk membuatnya.`}
             </p>
           </DialogBody>
           <DialogFooter className="items-center">
