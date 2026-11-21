@@ -19,6 +19,7 @@ import {
   consumePasswordResetOtp,
   createPasswordResetOtp,
   findActivePasswordResetOtp,
+  findRecentPasswordResetOtp,
   incrementPasswordResetAttempts,
 } from '../../../repositories/password-reset.repository.js';
 import {
@@ -269,24 +270,24 @@ export async function forgotPassword(request: Request, response: Response, next:
     }
 
     const env = getEnv();
-    const active = await findActivePasswordResetOtp(user.id);
-    if (active) {
-      const elapsed = Date.now() - new Date(active.createdAt).getTime();
-      if (elapsed < env.OTP_RESEND_SECONDS * 1000) {
-        response.status(200).json({
-          message: 'Kode OTP sudah dikirim. Mohon tunggu sebelum meminta lagi.',
-          data: {
-            channel,
-            destination: maskDestination(channel, destination),
-            expiresIn: env.OTP_TTL_SECONDS,
-          },
-        });
-        return;
-      }
+    const recent = await findRecentPasswordResetOtp(user.id, env.OTP_RESEND_SECONDS);
+    if (recent) {
+      response.status(200).json({
+        message: 'Kode OTP sudah dikirim. Mohon tunggu sebelum meminta lagi.',
+        data: {
+          channel,
+          destination: maskDestination(channel, destination),
+          expiresIn: env.OTP_TTL_SECONDS,
+        },
+      });
+      return;
     }
 
     const code = generateOtpCode();
-    const expiresAt = new Date(Date.now() + env.OTP_TTL_SECONDS * 1000);
+    const expiresAt = new Date(Date.now() + env.OTP_TTL_SECONDS * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace('T', ' ');
     let devOtp: string | undefined;
     try {
       await sendOtpMessage(channel, destination, code);

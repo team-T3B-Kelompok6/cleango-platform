@@ -45,7 +45,7 @@ export async function createPasswordResetOtp(input: {
   channel: OtpChannel;
   destination: string;
   codeHash: string;
-  expiresAt: Date;
+  expiresAt: string;
 }): Promise<number> {
   const [result] = await pool.execute<ResultSetHeader>(
     `INSERT INTO password_reset_otps
@@ -54,6 +54,23 @@ export async function createPasswordResetOtp(input: {
     [input.userId, input.channel, input.destination, input.codeHash, input.expiresAt],
   );
   return Number((result as { insertId: number }).insertId);
+}
+
+export async function findRecentPasswordResetOtp(
+  userId: number,
+  withinSeconds: number,
+): Promise<PasswordResetOtpRow | null> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, user_id, channel, destination, code_hash, expires_at, attempts, consumed_at, created_at
+       FROM password_reset_otps
+      WHERE user_id = ? AND consumed_at IS NULL
+        AND expires_at > UTC_TIMESTAMP()
+        AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)
+      ORDER BY id DESC
+      LIMIT 1`,
+    [userId, withinSeconds],
+  );
+  return rows[0] ? mapRow(rows[0] as unknown as OtpRecord) : null;
 }
 
 export async function findActivePasswordResetOtp(

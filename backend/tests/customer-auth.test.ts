@@ -18,6 +18,7 @@ vi.mock('../src/modules/auth/user.model.js', () => userModel);
 const passwordReset = vi.hoisted(() => ({
   createPasswordResetOtp: vi.fn(),
   findActivePasswordResetOtp: vi.fn(),
+  findRecentPasswordResetOtp: vi.fn(),
   incrementPasswordResetAttempts: vi.fn(),
   consumePasswordResetOtp: vi.fn(),
   revokePasswordResetOtps: vi.fn(),
@@ -52,6 +53,7 @@ beforeEach(() => {
   userModel.isTokenRevoked.mockResolvedValue(false);
   passwordReset.createPasswordResetOtp.mockReset();
   passwordReset.findActivePasswordResetOtp.mockReset();
+  passwordReset.findRecentPasswordResetOtp.mockReset();
   passwordReset.incrementPasswordResetAttempts.mockReset();
   passwordReset.consumePasswordResetOtp.mockReset();
   passwordReset.revokePasswordResetOtps.mockReset();
@@ -169,7 +171,7 @@ describe('customer authentication contract', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    passwordReset.findActivePasswordResetOtp.mockResolvedValue(null);
+    passwordReset.findRecentPasswordResetOtp.mockResolvedValue(null);
     passwordReset.createPasswordResetOtp.mockResolvedValue(1);
 
     const response = await request(app).post('/api/customer/auth/forgot-password').send({
@@ -221,7 +223,7 @@ describe('customer authentication contract', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    passwordReset.findActivePasswordResetOtp.mockResolvedValue({
+    passwordReset.findRecentPasswordResetOtp.mockResolvedValue({
       id: 1,
       userId: 10,
       channel: 'whatsapp',
