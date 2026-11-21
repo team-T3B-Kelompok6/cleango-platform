@@ -13,10 +13,26 @@ const userModel = vi.hoisted(() => ({
   updateUserPassword: vi.fn(),
 }));
 
-vi.mock('../src/model/user.model.js', () => userModel);
+vi.mock('../src/modules/auth/user.model.js', () => userModel);
+
+const passwordReset = vi.hoisted(() => ({
+  createPasswordResetOtp: vi.fn(),
+  findActivePasswordResetOtp: vi.fn(),
+  incrementPasswordResetAttempts: vi.fn(),
+  consumePasswordResetOtp: vi.fn(),
+  revokePasswordResetOtps: vi.fn(),
+}));
+
+vi.mock('../src/repositories/password-reset.repository.js', () => passwordReset);
+
+vi.mock('../src/lib/otp.js', async (original) => ({
+  ...(await original<typeof import('../src/lib/otp.js')>()),
+  sendOtpMessage: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { createApp } from '../src/app.js';
-import { createAccessToken, createResetToken } from '../src/lib/jwt.js';
+import { createAccessToken } from '../src/lib/jwt.js';
+import { hashOtpCode } from '../src/lib/otp.js';
 
 const app = createApp();
 let customerPasswordHash: string;
@@ -34,6 +50,11 @@ beforeEach(() => {
   userModel.updateUserPassword.mockReset();
   userModel.isTokenRevoked.mockReset();
   userModel.isTokenRevoked.mockResolvedValue(false);
+  passwordReset.createPasswordResetOtp.mockReset();
+  passwordReset.findActivePasswordResetOtp.mockReset();
+  passwordReset.incrementPasswordResetAttempts.mockReset();
+  passwordReset.consumePasswordResetOtp.mockReset();
+  passwordReset.revokePasswordResetOtps.mockReset();
 });
 
 describe('customer authentication contract', () => {
@@ -136,7 +157,7 @@ describe('customer authentication contract', () => {
     expect(response.body.message).toBe('Password maksimal 32 karakter');
   });
 
-  it('returns reset token in development for registered customer', async () => {
+  it('sends OTP to registered customer', async () => {
     userModel.findUserByPhone.mockResolvedValue({
       id: 10,
       name: 'Customer',
@@ -148,29 +169,48 @@ describe('customer authentication contract', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    passwordReset.findActivePasswordResetOtp.mockResolvedValue(null);
+    passwordReset.createPasswordResetOtp.mockResolvedValue(1);
 
     const response = await request(app).post('/api/customer/auth/forgot-password').send({
-      phone: '081234567890',
+      identifier: '081234567890',
+      channel: 'whatsapp',
     });
 
     expect(response.status).toBe(200);
-    expect(response.body.data?.resetToken).toBeDefined();
+    expect(response.body.message).toBe('Kode OTP telah dikirim');
+    expect(response.body.data.channel).toBe('whatsapp');
+    expect(response.body.data.destination).toBe('081****890');
+    expect(passwordReset.createPasswordResetOtp).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 10, channel: 'whatsapp' }),
+    );
+  });
+
+  it('requires a valid channel on forgot-password', async () => {
+    const response = await request(app).post('/api/customer/auth/forgot-password').send({
+      identifier: '081234567890',
+      channel: 'sms',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Pilih kanal OTP: whatsapp atau email');
   });
 
   it('does not leak existence for unregistered phone on forgot-password', async () => {
     userModel.findUserByPhone.mockResolvedValue(null);
 
     const response = await request(app).post('/api/customer/auth/forgot-password').send({
-      phone: '081999999999',
+      identifier: '081999999999',
+      channel: 'whatsapp',
     });
 
     expect(response.status).toBe(200);
     expect(response.body.data).toBeUndefined();
+    expect(passwordReset.createPasswordResetOtp).not.toHaveBeenCalled();
   });
 
-  it('resets password when given valid reset token', async () => {
-    const validResetToken = createResetToken(10);
-    userModel.findUserById.mockResolvedValue({
+  it('throttles resend within cooldown', async () => {
+    userModel.findUserByPhone.mockResolvedValue({
       id: 10,
       name: 'Customer',
       email: 'customer@example.com',
@@ -181,19 +221,128 @@ describe('customer authentication contract', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    passwordReset.findActivePasswordResetOtp.mockResolvedValue({
+      id: 1,
+      userId: 10,
+      channel: 'whatsapp',
+      destination: '081234567890',
+      codeHash: hashOtpCode('123456'),
+      expiresAt: new Date(Date.now() + 600_000),
+      attempts: 0,
+      consumedAt: null,
+      createdAt: new Date(),
+    });
+
+    const response = await request(app).post('/api/customer/auth/forgot-password').send({
+      identifier: '081234567890',
+      channel: 'whatsapp',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.message).toContain('sudah dikirim');
+    expect(passwordReset.createPasswordResetOtp).not.toHaveBeenCalled();
+  });
+
+  it('resets password with valid OTP', async () => {
+    userModel.findUserByPhone.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.findActivePasswordResetOtp.mockResolvedValue({
+      id: 1,
+      userId: 10,
+      channel: 'whatsapp',
+      destination: '081234567890',
+      codeHash: hashOtpCode('123456'),
+      expiresAt: new Date(Date.now() + 600_000),
+      attempts: 0,
+      consumedAt: null,
+      createdAt: new Date(),
+    });
 
     const response = await request(app).post('/api/customer/auth/reset-password').send({
-      token: validResetToken,
+      identifier: '081234567890',
+      otp: '123456',
       newPassword: 'PasswordBaru123',
     });
 
     expect(response.status).toBe(200);
     expect(userModel.updateUserPassword).toHaveBeenCalledWith(10, expect.any(String));
+    expect(passwordReset.consumePasswordResetOtp).toHaveBeenCalledWith(1);
+  });
+
+  it('rejects invalid OTP and counts the attempt', async () => {
+    userModel.findUserByPhone.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.findActivePasswordResetOtp.mockResolvedValue({
+      id: 1,
+      userId: 10,
+      channel: 'whatsapp',
+      destination: '081234567890',
+      codeHash: hashOtpCode('123456'),
+      expiresAt: new Date(Date.now() + 600_000),
+      attempts: 0,
+      consumedAt: null,
+      createdAt: new Date(),
+    });
+
+    const response = await request(app).post('/api/customer/auth/reset-password').send({
+      identifier: '081234567890',
+      otp: '000000',
+      newPassword: 'PasswordBaru123',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Kode OTP tidak valid atau sudah kedaluwarsa');
+    expect(passwordReset.incrementPasswordResetAttempts).toHaveBeenCalledWith(1);
+    expect(userModel.updateUserPassword).not.toHaveBeenCalled();
+  });
+
+  it('rejects reset when no active OTP exists', async () => {
+    userModel.findUserByPhone.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.findActivePasswordResetOtp.mockResolvedValue(null);
+
+    const response = await request(app).post('/api/customer/auth/reset-password').send({
+      identifier: '081234567890',
+      otp: '123456',
+      newPassword: 'PasswordBaru123',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Kode OTP tidak valid atau sudah kedaluwarsa');
   });
 
   it('rejects passwords shorter than 8 characters on reset', async () => {
     const response = await request(app).post('/api/customer/auth/reset-password').send({
-      token: createResetToken(10), newPassword: '1234567',
+      identifier: '081234567890',
+      otp: '123456',
+      newPassword: '1234567',
     });
 
     expect(response.status).toBe(400);
@@ -201,20 +350,15 @@ describe('customer authentication contract', () => {
     expect(userModel.updateUserPassword).not.toHaveBeenCalled();
   });
 
-  it('rejects access token as reset token (purpose mismatch)', async () => {
-    const accessToken = createAccessToken({
-      id: 10,
-      email: 'c@example.com',
-      role: 'customer',
-    } as any);
-
+  it('rejects malformed OTP on reset', async () => {
     const response = await request(app).post('/api/customer/auth/reset-password').send({
-      token: accessToken,
+      identifier: '081234567890',
+      otp: 'abc',
       newPassword: 'PasswordBaru123',
     });
 
     expect(response.status).toBe(400);
-    expect(response.body.message).toBe('Token reset tidak valid atau sudah kedaluwarsa');
+    expect(response.body.message).toBe('Kode OTP tidak valid atau sudah kedaluwarsa');
   });
 
   it('rejects Google social login without an ID token', async () => {
