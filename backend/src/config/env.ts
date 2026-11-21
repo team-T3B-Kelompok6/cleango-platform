@@ -29,6 +29,9 @@ export interface AppEnv {
   TWILIO_ACCOUNT_SID: string;
   TWILIO_AUTH_TOKEN: string;
   TWILIO_WHATSAPP_FROM: string;
+  TWILIO_CONTENT_SID: string;
+  WHATSAPP_OTP_ENABLED: boolean;
+  DEMO_OTP_FIXED_CODE: string;
   OTP_DEV_MODE: boolean;
   OTP_TTL_SECONDS: number;
   OTP_MAX_ATTEMPTS: number;
@@ -116,6 +119,9 @@ export function getEnv(): AppEnv {
     TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID?.trim() ?? '',
     TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN?.trim() ?? '',
     TWILIO_WHATSAPP_FROM: process.env.TWILIO_WHATSAPP_FROM?.trim() ?? '',
+    TWILIO_CONTENT_SID: process.env.TWILIO_CONTENT_SID?.trim() ?? '',
+    WHATSAPP_OTP_ENABLED: process.env.WHATSAPP_OTP_ENABLED === 'true',
+    DEMO_OTP_FIXED_CODE: process.env.DEMO_OTP_FIXED_CODE?.trim() ?? '',
     OTP_DEV_MODE: process.env.OTP_DEV_MODE === 'true',
     OTP_TTL_SECONDS: otpTtl,
     OTP_MAX_ATTEMPTS: otpMaxAttempts,

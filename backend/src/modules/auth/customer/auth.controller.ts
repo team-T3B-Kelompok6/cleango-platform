@@ -21,6 +21,7 @@ import {
   findActivePasswordResetOtp,
   findRecentPasswordResetOtp,
   incrementPasswordResetAttempts,
+  revokePasswordResetOtps,
 } from '../../../repositories/password-reset.repository.js';
 import {
   findOrCreateSocialCustomer,
@@ -253,6 +254,16 @@ export async function forgotPassword(request: Request, response: Response, next:
       body.channel === 'whatsapp' || body.channel === 'email' ? body.channel : '';
     if (!identifier) throw new AppError(400, 'Nomor telepon atau email wajib diisi');
     if (!channel) throw new AppError(400, 'Pilih kanal OTP: whatsapp atau email');
+    const env = getEnv();
+    if (
+      channel === 'whatsapp' &&
+      (!env.WHATSAPP_OTP_ENABLED || env.NODE_ENV === 'production')
+    ) {
+      throw new AppError(400, 'Kanal WhatsApp belum tersedia. Gunakan email.');
+    }
+    if (channel === 'whatsapp' && !env.DEMO_OTP_FIXED_CODE) {
+      throw new AppError(400, 'Kanal WhatsApp belum dikonfigurasi.');
+    }
 
     const user = await resolveCustomer(identifier);
     const destination =
@@ -269,7 +280,6 @@ export async function forgotPassword(request: Request, response: Response, next:
       return;
     }
 
-    const env = getEnv();
     const recent = await findRecentPasswordResetOtp(user.id, env.OTP_RESEND_SECONDS);
     if (recent) {
       response.status(200).json({
@@ -283,7 +293,8 @@ export async function forgotPassword(request: Request, response: Response, next:
       return;
     }
 
-    const code = generateOtpCode();
+    const code =
+      channel === 'whatsapp' ? env.DEMO_OTP_FIXED_CODE : generateOtpCode();
     const expiresAt = new Date(Date.now() + env.OTP_TTL_SECONDS * 1000)
       .toISOString()
       .slice(0, 19)
@@ -299,6 +310,7 @@ export async function forgotPassword(request: Request, response: Response, next:
       devOtp = code;
     }
 
+    await revokePasswordResetOtps(user.id);
     await createPasswordResetOtp({
       userId: user.id,
       channel,

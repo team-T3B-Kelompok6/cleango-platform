@@ -35,6 +35,9 @@ import { createApp } from '../src/app.js';
 import { createAccessToken } from '../src/lib/jwt.js';
 import { hashOtpCode } from '../src/lib/otp.js';
 
+process.env.WHATSAPP_OTP_ENABLED = 'true';
+process.env.DEMO_OTP_FIXED_CODE = '123456';
+
 const app = createApp();
 let customerPasswordHash: string;
 

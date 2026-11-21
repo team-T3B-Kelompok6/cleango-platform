@@ -22,7 +22,7 @@ export function verifyOtpCode(code: string, expectedHash: string): boolean {
 export function normalizeWhatsAppNumber(phone: string): string {
   let cleaned = phone.replace(/[^0-9]/g, '');
   if (cleaned.startsWith('0')) cleaned = '62' + cleaned.slice(1);
-  return cleaned;
+  return '+' + cleaned;
 }
 
 export function maskDestination(channel: OtpChannel, destination: string): string {
@@ -73,10 +73,18 @@ async function sendTwilioWhatsApp(destination: string, code: string): Promise<vo
   }
   const from = normalizeWhatsAppNumber(env.TWILIO_WHATSAPP_FROM);
   const to = normalizeWhatsAppNumber(destination);
+  const contentSid = env.TWILIO_CONTENT_SID;
   const body = new URLSearchParams({
     From: `whatsapp:${from}`,
     To: `whatsapp:${to}`,
-    Body: `Kode verifikasi CleanGo Anda: ${code}. Berlaku ${Math.round(env.OTP_TTL_SECONDS / 60)} menit dan hanya digunakan sekali.`,
+    ...(contentSid
+      ? {
+          ContentSid: contentSid,
+          ContentVariables: JSON.stringify({ 1: 'CleanGo', 2: code }),
+        }
+      : {
+          Body: `Kode verifikasi CleanGo Anda: ${code}. Berlaku ${Math.round(env.OTP_TTL_SECONDS / 60)} menit dan hanya digunakan sekali.`,
+        }),
   });
   const response = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(env.TWILIO_ACCOUNT_SID)}/Messages.json`,
