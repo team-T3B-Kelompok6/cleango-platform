@@ -38,9 +38,7 @@ export function CategoryIconUpload({
               className="size-48 object-contain"
               unoptimized
             />
-          ) : (
-            <UiIcon name="image" className="size-24 text-ink-muted" />
-          )}
+          ) : null}
         </span>
         <div>
           <div className="flex items-center gap-10">

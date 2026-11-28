@@ -20,12 +20,14 @@
     "src/config/env.ts",
     "src/lib/**/*.ts",
     "src/middleware/**/*.ts",
-    "src/model/**/*.ts",
-    "src/controller/**/*.ts",
+    "src/models/**/*.ts",
+    "src/controllers/**/*.ts",
     "src/routes/index.ts",
     "src/routes/customer/**/*.ts",
     "src/routes/admin/**/*.ts",
-    "src/types/**/*.d.ts"
+    "src/types/**/*.d.ts",
+    "src/types/**/*.ts",
+    "src/db/**/*.ts"
   ],
   "exclude": ["dist", "node_modules"]
 }

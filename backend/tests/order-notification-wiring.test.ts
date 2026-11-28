@@ -5,8 +5,14 @@ const push = vi.hoisted(() => ({ notifyCustomerNotification: vi.fn().mockResolve
 
 vi.mock('../src/lib/db.js', () => ({ pool: db }));
 vi.mock('../src/lib/firebase-push.js', () => push);
+vi.mock('../src/repositories/order-timing.repository.js', () => ({
+  readOrderTimingRecords: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../src/services/order-detail.service.js', () => ({
+  orderDetailService: { findPricing: vi.fn().mockResolvedValue(null) },
+}));
 
-import { updateBookingById } from '../src/model/order.model.js';
+import { updateBookingById } from '../src/modules/order/order.model.js';
 
 let inTransaction = false;
 let committed = false;
@@ -26,6 +32,20 @@ function makeConnection() {
       inTransaction = false;
     }),
     release: vi.fn(),
+    // Drizzle transport. Params: userId, bookingId, promoId, type, title, message.
+    query: vi.fn(async (query: string | { sql: string; rowsAsArray?: boolean }, args: unknown[] = []): Promise<unknown[]> => {
+      const sql = typeof query === 'string' ? query : query.sql;
+      if (!/insert into `notifications`/i.test(sql)) throw new Error(`unexpected drizzle query: ${sql}`);
+      expect(inTransaction).toBe(true);
+      notifications.push({
+        userId: Number(args[0]),
+        bookingId: Number(args[1]),
+        type: String(args[3]),
+        title: String(args[4]),
+        message: String(args[5]),
+      });
+      return [{ insertId: 99, affectedRows: 1 }, []];
+    }),
     execute: vi.fn(async (sql: string, args: unknown[] = []): Promise<unknown[]> => {
       if (sql.includes('GET_LOCK') || sql.includes('RELEASE_LOCK')) {
         return [[{ ok: 1 }]];
@@ -44,17 +64,6 @@ function makeConnection() {
         }]];
       }
       if (sql.includes('FROM payments')) return [[]];
-      if (sql.includes('INSERT INTO notifications')) {
-        expect(inTransaction).toBe(true);
-        notifications.push({
-          userId: Number(args[0]),
-          bookingId: Number(args[1]),
-          type: String(args[2]),
-          title: String(args[3]),
-          message: String(args[4]),
-        });
-        return [{ insertId: 99 }];
-      }
       if (sql.includes('UPDATE bookings') || sql.includes('INSERT INTO booking_status_history')) {
         return [{ affectedRows: 1 }];
       }

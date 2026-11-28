@@ -7,7 +7,7 @@ vi.mock('../src/config/env.js', () => ({ getEnv: () => ({
   MIDTRANS_NOTIFICATION_URL: 'https://example.test/api/payments/webhook/midtrans',
 }) }));
 import { createHash } from 'node:crypto';
-import { createSession, readSession, verifyNotificationSignature } from '../src/lib/midtrans.js';
+import { createSession, readConfirmedRefund, readSession, verifyNotificationSignature } from '../src/modules/payment/midtrans.js';
 
 const fetchMock = vi.fn();
 const orderId = 'mid-12345678-1234-1234-1234-123456789abc';
@@ -65,6 +65,20 @@ describe('Midtrans Snap service', () => {
     await expect(readSession(orderId)).resolves.toMatchObject({ status: 'COMPLETED', amount: 150000, currency: 'IDR' });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ order_id: orderId, status_code: '201', gross_amount: '150000.00', currency: 'IDR', transaction_status: 'pending' }), { status: 200 }));
     await expect(readSession(orderId)).resolves.toMatchObject({ status: 'ACTIVE' });
+  });
+
+  it('requires bank confirmation for the full original amount', async () => {
+    const response = {
+      order_id: orderId, currency: 'IDR', transaction_status: 'refund',
+      gross_amount: '150000.00', refund_amount: '150000.00',
+    };
+    fetchMock.mockResolvedValueOnce(Response.json({
+      ...response, refunds: [{ refund_amount: '150000.00' }],
+    })).mockResolvedValueOnce(Response.json({
+      ...response, refunds: [{ refund_amount: '150000.00', bank_confirmed_at: '2026-11-25 15:00:00' }],
+    }));
+    await expect(readConfirmedRefund(orderId)).resolves.toBeNull();
+    await expect(readConfirmedRefund(orderId)).resolves.toBe(150000);
   });
 
   it('verifies Midtrans signature from exact order, status code, amount, and key', () => {

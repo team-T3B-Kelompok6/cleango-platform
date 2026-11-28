@@ -87,6 +87,7 @@ export async function addCategory(
 }
 
 export async function updateCategory(
+  resource: CategoryResource,
   _state: FormState,
   form: FormData,
 ): Promise<FormState> {
@@ -103,7 +104,7 @@ export async function updateCategory(
       values,
     };
   const file = form.get('categoryIcon');
-  const hasIcon = file instanceof File;
+  const hasIcon = resource === 'services' && file instanceof File;
   if (
     hasIcon &&
     (!file.size ||
@@ -115,7 +116,7 @@ export async function updateCategory(
       values,
     };
   try {
-    const categories = await listCategories('services');
+    const categories = await listCategories(resource);
     const current = categories.find((category) => category.id === id);
     if (!current)
       return {
@@ -134,14 +135,19 @@ export async function updateCategory(
       return { errors: { name: 'Kategori ini sudah ada.' }, values };
     const icon = hasIcon
       ? await uploadImage(file, 'category-icon')
-      : form.get('removeCategoryIcon') === 'true'
+      : resource === 'services' && form.get('removeCategoryIcon') === 'true'
         ? null
         : undefined;
-    const expectedIcon = icon === undefined ? (current.icon ?? null) : icon;
+    const expectedIcon =
+      resource === 'services'
+        ? icon === undefined
+          ? (current.icon ?? null)
+          : icon
+        : null;
     if (name === current.name && expectedIcon === (current.icon ?? null))
       return { success: true, values };
-    const saved = await updateCategoryRecord(id, name, icon);
-    revalidatePath(resources.services.path);
+    const saved = await updateCategoryRecord(resource, id, name, icon);
+    revalidatePath(resources[resource].path);
     if (saved.name !== name)
       return {
         message: 'Nama kategori belum tersimpan dengan benar.',
@@ -168,33 +174,37 @@ export async function updateCategory(
 }
 
 export async function removeCategory(
+  resource: CategoryResource,
   _state: FormState,
   form: FormData,
 ): Promise<FormState> {
   const id = String(form.get('categoryId') ?? '').trim();
   if (!id) return { message: 'Pilih kategori yang ingin dihapus.' };
-  const deleteServices = form.get('deleteServices') === 'on';
+  const deleteServices =
+    resource === 'services' && form.get('deleteServices') === 'on';
   let name = '';
   try {
-    const categories = await listCategories('services');
+    const categories = await listCategories(resource);
     const category = categories.find((item) => item.id === id);
     if (!category)
       return { message: 'Kategori tidak ditemukan. Muat ulang halaman.' };
-    const services = await list('services');
+    const records = await list(resource === 'services' ? 'services' : 'faqs');
     if (
       !deleteServices &&
-      services.some((item) => item.category === category.name)
+      records.some((item) => item.category === category.name)
     )
       return {
         message:
-          'Kategori masih digunakan. Centang hapus semua layanan atau pindahkan layanan ke kategori lain terlebih dahulu.',
+          resource === 'services'
+            ? 'Kategori masih digunakan layanan. Centang hapus semua layanan atau pindahkan layanan ke kategori lain terlebih dahulu.'
+            : 'Kategori masih digunakan FAQ. Pindahkan FAQ ke kategori lain terlebih dahulu.',
       };
-    await deleteCategoryRecord('services', id, deleteServices);
+    await deleteCategoryRecord(resource, id, deleteServices);
     name = category.name;
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     return { message: error.message };
   }
-  revalidatePath(resources.services.path);
+  revalidatePath(resources[resource].path);
   return { success: true, values: { name } };
 }

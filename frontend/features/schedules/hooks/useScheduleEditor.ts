@@ -1,8 +1,8 @@
 'use client';
 import { useId, useState } from 'react';
 import type { Schedule, Staff } from '@/types';
+import { shiftOf } from '@/lib/resources';
 import {
-  composeShiftTime,
   scheduleFormValues,
   scheduleStaffOptions,
 } from '../data/scheduleRules';
@@ -24,28 +24,11 @@ export function useScheduleEditor({
     setValues((previous) => ({ ...previous, [name]: value }));
   }
 
-  function setStart(start: string) {
-    setValues((previous) => ({
-      ...previous,
-      start,
-      time: composeShiftTime(start, previous.end),
-    }));
-  }
-
-  function setEnd(end: string) {
-    setValues((previous) => ({
-      ...previous,
-      end,
-      time: composeShiftTime(previous.start, end),
-    }));
-  }
-
   return {
     uid,
     values,
     set,
-    setStart,
-    setEnd,
+    selectedShift: shiftOf(values.time),
     person: staff.find((person) => person.name === values.staff),
     options: scheduleStaffOptions(staff, schedule?.staff),
   };

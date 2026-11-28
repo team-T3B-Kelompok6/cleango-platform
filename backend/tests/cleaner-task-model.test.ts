@@ -1,28 +1,47 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn() }));
 vi.mock('../src/lib/db.js', () => ({ pool: db }));
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  const database = drizzle({ client: db as unknown as import('mysql2/promise').Pool });
+  return { database, db: database };
+});
 import {
   findCustomerTask,
   saveStage,
   assertUsable,
-} from '../src/model/cleaner-task.model.js';
+} from '../src/modules/cleaner-task/cleaner-task.model.js';
 beforeEach(() => {
-  db.query.mockReset().mockResolvedValue([[]]);
+  db.query.mockReset().mockResolvedValue([[], []]);
   db.execute.mockReset().mockResolvedValue([{}]);
 });
 it('rejects usable check and events on awaiting_payment booking', () => {
-  expect(() => assertUsable({ orderStatus: 'awaiting_payment', linkStatus: 'active', linkExpiresAt: new Date(Date.now() + 10000) } as any))
+  expect(() => assertUsable({
+    assignmentId: 7, bookingId: 9, customerId: 10, cleanerId: 3,
+    orderStatus: 'awaiting_payment', linkStatus: 'active',
+    linkExpiresAt: new Date(Date.now() + 10000), linkTokenEnc: null,
+    updatedAt: new Date(), departedAt: null, arrivedAt: null, startedAt: null,
+    completedAt: null, customerName: 'Customer', customerPhone: null,
+    address: 'Test address', serviceName: 'Cleaning', serviceDurationMinutes: 60,
+    staffName: 'Cleaner', orderDate: '2026-11-13', orderTime: '09:00', notes: null,
+    locationSharingStartedAt: null, latitude: null, longitude: null,
+    locationUpdatedAt: null, destinationLatitude: null, destinationLongitude: null,
+    summary: null, reportChecked: null,
+  }))
     .toThrowError(expect.objectContaining({ code: 'PAYMENT_REQUIRED', statusCode: 409 }));
 });
 
 it('enforces booking ownership inside parameterized SQL', async () => {
   expect(await findCustomerTask(10, 9)).toBeNull();
   expect(db.query).toHaveBeenCalledWith(
-    expect.stringContaining('WHERE b.customer_id = ? AND b.id = ?'),
-    [10, 9],
+    expect.objectContaining({
+      sql: expect.stringContaining('where (`bookings`.`customer_id` = ? and `bookings`.`id` = ?)'),
+      rowsAsArray: true,
+    }),
+    [10, 9, 1],
   );
-  expect(db.query.mock.calls[0]![0]).toContain(
-    'UNIX_TIMESTAMP(bs.location_updated_at) * 1000',
+  expect(db.query.mock.calls[0]![0].sql).toContain(
+    'UNIX_TIMESTAMP(`cleaner_task_stages`.`location_updated_at`) * 1000',
   );
 });
 it.each(['en_route', 'working', 'completed'] as const)(

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui';
 import { useDialogClose } from '@/components/ui/DialogTrigger';
 import { filledFeatureCount } from '../data/serviceFormRules';
+import { formatRupiah } from '../data/serviceFormRules';
 import { useServiceForm } from '../hooks/useServiceForm';
 import type { FormState, RecordData } from '@/types';
 import { ServiceFeatures } from './ServiceFeatures';
@@ -88,6 +89,7 @@ export function ServiceForm({
         if (form.file) data.set('serviceImage', form.file);
         data.set('removeImage', String(form.removed));
         data.set('features', form.featurePayload());
+        data.set('price', form.price);
         formAction(data);
       }}
     >
@@ -152,14 +154,13 @@ export function ServiceForm({
                 <input
                   {...props('price')}
                   className={inputClass}
-                  type="number"
+                  type="text"
                   inputMode="numeric"
-                  min={1}
-                  step={1}
+                  autoComplete="off"
                   required
-                  value={form.price}
+                  value={formatRupiah(form.price)}
                   onChange={(event) => form.setPrice(event.target.value)}
-                  placeholder="350000"
+                  placeholder="350.000"
                 />,
               )}
               {field(

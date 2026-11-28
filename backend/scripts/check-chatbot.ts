@@ -1,4 +1,4 @@
-import { askGroq } from '../src/lib/groq-chat.js';
+import { askGroq } from '../src/modules/chatbot/groq-chat.js';
 
 if (process.argv.includes('--knowledge')) {
   const { getEnv } = await import('../src/config/env.js');
@@ -6,7 +6,7 @@ if (process.argv.includes('--knowledge')) {
     throw new Error(
       'Uji pengetahuan tanpa database membutuhkan CHATBOT_DATABASE_ENABLED=false.',
     );
-  const { replyToChat } = await import('../src/lib/chatbot.js');
+  const { replyToChat } = await import('../src/modules/chatbot/chatbot.js');
   const { pool } = await import('../src/lib/db.js');
   try {
     for (const message of [

@@ -8,18 +8,20 @@ export function RecordActions({
   record,
   edit,
   children,
+  readOnly = false,
 }: {
   resource: Resource;
   record: RecordData;
   edit: (record: RecordData, label?: string) => ReactNode;
   children?: ReactNode;
+  readOnly?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-8">
       {children}
-      {edit(record, 'Ubah')}
+      {!readOnly && edit(record, 'Ubah')}
       <RecordDetailLink resource={resource} id={record.id} />
-      <DeleteRecordButton resource={resource} record={record} />
+      {!readOnly && <DeleteRecordButton resource={resource} record={record} />}
     </div>
   );
 }

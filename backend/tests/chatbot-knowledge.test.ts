@@ -8,17 +8,17 @@ vi.mock('../src/config/env.js', async (original) => {
     getEnv: () => ({ ...actual.getEnv(), CHATBOT_DATABASE_ENABLED: false }),
   };
 });
-vi.mock('../src/model/faq.model.js', () => ({ listFaqs: mocks.db }));
-vi.mock('../src/model/service.model.js', () => ({ findServices: mocks.db }));
-vi.mock('../src/model/chatbot.model.js', () => ({
+vi.mock('../src/modules/faq/faq.model.js', () => ({ listFaqs: mocks.db }));
+vi.mock('../src/modules/catalog/service.model.js', () => ({ findServices: mocks.db }));
+vi.mock('../src/modules/chatbot/chatbot.model.js', () => ({
   listChatPromos: mocks.db,
   findChatOrder: mocks.db,
 }));
-vi.mock('../src/lib/groq-chat.js', async (original) => ({
-  ...(await original<typeof import('../src/lib/groq-chat.js')>()),
+vi.mock('../src/modules/chatbot/groq-chat.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/chatbot/groq-chat.js')>()),
   askGroq: mocks.groq,
 }));
-import { replyToChat } from '../src/lib/chatbot.js';
+import { replyToChat } from '../src/modules/chatbot/chatbot.js';
 import { createApp } from '../src/app.js';
 
 beforeEach(() => {

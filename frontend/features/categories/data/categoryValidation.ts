@@ -16,27 +16,33 @@ export function categoryFormHelp({
   editing,
 }: {
   serviceCount: number;
-  resource: 'services' | 'faq';
+  resource: 'services' | 'faqs';
   editing: boolean;
 }) {
+  const noun = resource === 'services' ? 'layanan' : 'FAQ';
   if (editing)
-    return `${serviceCount} layanan dalam kategori ini. Perubahan nama berlaku untuk layanan di dalamnya.`;
-  return `Kategori baru akan tersedia pada filter dan form ${
-    resource === 'services' ? 'layanan' : 'FAQ'
-  }.`;
+    return `${serviceCount} ${noun} dalam kategori ini. Perubahan nama berlaku untuk ${noun} di dalamnya.`;
+  return `Kategori baru akan tersedia pada filter dan form ${noun}.`;
 }
 
 /** Pesan konfirmasi hapus kategori. */
 export function categoryDeleteMessage({
   name,
   serviceCount,
+  resource,
 }: {
   name: string;
   serviceCount: number;
+  resource: 'services' | 'faqs';
 }) {
+  const noun = resource === 'services' ? 'layanan' : 'FAQ';
   const usage = serviceCount
-    ? `${serviceCount} layanan masih menggunakan kategori ini. Pindahkan layanan terlebih dahulu, atau hapus seluruh layanannya bersama kategori.`
-    : 'Kategori ini belum digunakan oleh layanan.';
+    ? `${serviceCount} ${noun} masih menggunakan kategori ini. ${
+        resource === 'services'
+          ? 'Pindahkan layanan terlebih dahulu, atau hapus seluruh layanannya bersama kategori.'
+          : 'Pindahkan FAQ ke kategori lain terlebih dahulu.'
+      }`
+    : `Kategori ini belum digunakan oleh ${noun}.`;
   return `Hapus kategori “${name}”? ${usage} Penghapusan tidak dapat dibatalkan.`;
 }
 

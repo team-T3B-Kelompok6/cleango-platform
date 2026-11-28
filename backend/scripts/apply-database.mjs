@@ -65,6 +65,19 @@ try {
   }
   for (const definition of tableDefinitions)
     await connection.query(definition);
+  await ensureColumn('password_reset_otps', 'provider_verification_sid', '`provider_verification_sid` VARCHAR(34) NULL');
+  await ensureColumn('password_reset_otps', 'retry_at', '`retry_at` DATETIME(3) NULL');
+
+  const [assignmentActor] = await connection.query(
+    `SELECT IS_NULLABLE AS nullable FROM information_schema.columns
+     WHERE TABLE_SCHEMA = 'cleango' AND TABLE_NAME = 'cleaner_assignments'
+       AND COLUMN_NAME = 'assigned_by'`,
+  );
+  if (assignmentActor[0]?.nullable === 'NO') {
+    await connection.query(
+      'ALTER TABLE cleango.cleaner_assignments MODIFY COLUMN assigned_by BIGINT UNSIGNED NULL',
+    );
+  }
 
   async function ensureColumn(table, column, definition) {
     const [tables] = await connection.query(
@@ -188,6 +201,16 @@ try {
   );
   await ensureColumn(
     'users',
+    'gender',
+    "`gender` ENUM('Laki-laki','Perempuan') NULL AFTER `phone`",
+  );
+  await ensureColumn(
+    'users',
+    'birth_date',
+    '`birth_date` DATE NULL AFTER `gender`',
+  );
+  await ensureColumn(
+    'users',
     'auth_provider',
     "`auth_provider` ENUM('local','google','facebook') NOT NULL DEFAULT 'local' AFTER `role`",
   );
@@ -223,6 +246,11 @@ try {
   await ensureColumn('cleaners', 'trainer_id', '`trainer_id` BIGINT UNSIGNED NULL AFTER `skills`');
   await ensureIndex('cleaners', 'idx_cleaners_trainer', '`trainer_id`');
   await ensureForeignKey('cleaners', 'fk_cleaners_trainer', 'trainer_id', 'cleaners', 'id', 'SET NULL');
+  await ensureColumn(
+    'staff_shifts',
+    'is_daily',
+    '`is_daily` BOOLEAN NOT NULL DEFAULT FALSE AFTER `end_time`',
+  );
   await ensureColumn(
     'promos',
     'scope',

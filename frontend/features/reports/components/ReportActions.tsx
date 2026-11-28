@@ -1,5 +1,9 @@
 import { DialogTrigger, UiIcon, buttonVariants } from '@/components/ui';
-import { reportExportHref, type ReportTab } from '../data/reportRules';
+import {
+  reportExportHref,
+  type ReportRange,
+  type ReportTab,
+} from '../data/reportRules';
 import { PeriodDialog } from './PeriodDialog';
 import { REPORT_COPY } from '../data/reportCopy';
 
@@ -7,16 +11,20 @@ import { REPORT_COPY } from '../data/reportCopy';
 export function ReportActions({
   month,
   tab,
-  monthLabel,
+  periodLabel,
+  range,
+  all = false,
 }: {
   month: string;
   tab: ReportTab;
-  monthLabel: string;
+  periodLabel: string;
+  range: ReportRange | null;
+  all?: boolean;
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-10 max-sm:w-full">
       <DialogTrigger
-        label={monthLabel}
+        label={periodLabel}
         title={REPORT_COPY.period.title}
         subtitle={REPORT_COPY.period.subtitle}
         icon="calendar"
@@ -24,14 +32,14 @@ export function ReportActions({
         dialogWidth={420}
         className={buttonVariants({ variant: 'ghost', className: 'gap-6' })}
       >
-        <PeriodDialog month={month} tab={tab} />
+        <PeriodDialog month={month} tab={tab} range={range} />
       </DialogTrigger>
       <a
         className={buttonVariants({
           variant: 'primary',
           className: 'gap-6 max-sm:flex-1',
         })}
-        href={reportExportHref(month)}
+        href={reportExportHref(month, range, all)}
         download
       >
         <UiIcon name="download" />

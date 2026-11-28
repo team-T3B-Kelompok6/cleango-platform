@@ -48,3 +48,14 @@ export function composeFeaturePayload(features: FeatureDraft[]) {
 export function filledFeatureCount(features: FeatureDraft[]) {
   return features.filter((feature) => feature.value.trim()).length;
 }
+
+/** Buang titik/koma pemisah ribuan; hanya menyisakan digit. */
+export function normalizeRupiah(value: string) {
+  return value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+}
+
+/** Tampilkan digit sebagai rupiah berpemisah titik (1000 → 1.000). */
+export function formatRupiah(value: string) {
+  const digits = normalizeRupiah(value);
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}

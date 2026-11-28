@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CleanerTask } from '@/types/cleaner';
 import { orderTimeText } from '@/lib/order-flow';
 import { whatsappLink } from '@/lib/whatsapp';
-import { demoCleanerLocations, requestKey } from '@/lib/cleaner/format';
+import { requestKey } from '@/lib/cleaner/format';
 import {
   CleanerRequestError,
   cleanerEndpoint,
@@ -180,6 +180,9 @@ export function useCleanerTask({
         ...extra,
       });
       setTask(next);
+      if (kind === 'depart' && !next.demo && !sharing) {
+        shareLocation();
+      }
       delete keys.current[kind];
       parentUpdated();
       setNotice(
@@ -240,13 +243,6 @@ export function useCleanerTask({
   }
 
   function shareLocation() {
-    if (task.demo) {
-      const [latitude, longitude] = demoCleanerLocations[task.orderId] ?? [
-        -7.96662, 112.63263,
-      ];
-      void perform('location', { latitude, longitude });
-      return;
-    }
     if (sharing) {
       stopWatch.current();
       setSharing(false);

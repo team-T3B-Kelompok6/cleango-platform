@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
@@ -39,7 +39,7 @@ const taskModel = vi.hoisted(() => ({
 }));
 const db = vi.hoisted(() => ({ pool: { query: vi.fn(), execute: vi.fn() } }));
 
-vi.mock('../src/model/cleaner-task.model.js', () => taskModel);
+vi.mock('../src/modules/cleaner-task/cleaner-task.model.js', () => taskModel);
 vi.mock('../src/lib/db.js', () => db);
 
 import { createApp } from '../src/app.js';

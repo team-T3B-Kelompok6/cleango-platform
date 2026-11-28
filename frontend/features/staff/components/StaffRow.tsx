@@ -11,9 +11,11 @@ import { staffPhotoSource } from '@/lib/staff-photo';
 /** Baris daftar petugas: status operasional, keahlian, dan aksi. */
 export function StaffRow({
   item,
+  index,
   edit,
 }: {
   item: RecordData;
+  index?: number;
   edit: (item: RecordData, label?: string) => React.ReactNode;
 }) {
   const status = staffStatusLabel(item);
@@ -21,7 +23,8 @@ export function StaffRow({
     <article className="flex min-w-0 flex-col rounded-card border border-line bg-surface p-16">
       <div className="min-w-0">
         <span className="flex flex-wrap items-center gap-5 text-sm leading-[1.5] text-ink-muted">
-          #{displayId(item.id)} · <StatusBadge status={status} />
+          {index ? `#${index}` : `#${displayId(item.id)}`} ·{' '}
+          <StatusBadge status={status} />
         </span>
         <h3 className="mt-7 flex items-center gap-8 text-lg leading-[1.5] font-semibold">
           <StaffAvatar

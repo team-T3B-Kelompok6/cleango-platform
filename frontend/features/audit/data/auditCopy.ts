@@ -86,6 +86,7 @@ export const actionTone: Record<AuditAction, string> = {
   delete: 'bg-danger-soft text-danger',
   assign: 'bg-warning-soft text-warning',
   login: 'bg-surface-soft text-ink-muted',
+  logout: 'bg-surface-soft text-ink-muted',
 };
 
 export const badgeClass =

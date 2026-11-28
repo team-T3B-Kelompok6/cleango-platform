@@ -15,6 +15,7 @@ import { ServicePreview } from '@/features/services';
 import { FaqDetail } from '@/features/faqs';
 import { CustomerDetail } from '@/features/customers';
 import { BookingPreview } from '@/features/orders';
+import { OrderWorkResult } from '@/features/orders/components/OrderWorkResult';
 import { withOrderWorkTimes } from '@/lib/order-work-times';
 
 export async function RecordDetailServer({
@@ -41,10 +42,12 @@ export async function RecordDetailServer({
             : '#' +
               displayId(record.id) +
               ' · Informasi layanan yang tampil di aplikasi.';
+  const readOnly = resource === 'orders' && record.status === 'Selesai';
   return (
     <RecordDetailModal
       key={resource + record.id}
       closeHref={closeHref}
+      readOnly={readOnly}
       resource={resource}
       id={record.id}
       subtitle={subtitle}
@@ -56,10 +59,17 @@ export async function RecordDetailServer({
             )
           : undefined
       }
-      form={<ResourceFormServer resource={resource} record={record} />}
+      form={
+        readOnly ? null : (
+          <ResourceFormServer resource={resource} record={record} />
+        )
+      }
     >
       {(resource === 'orders' || resource === 'schedules') && (
         <BookingPreview resource={resource} record={record} />
+      )}
+      {resource === 'orders' && record.status === 'Selesai' && (
+        <OrderWorkResult orderId={String(record.id)} />
       )}
       {resource === 'customers' && (
         <CustomerDetail

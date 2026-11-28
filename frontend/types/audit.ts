@@ -1,4 +1,5 @@
-export type AuditAction = 'create' | 'update' | 'delete' | 'assign' | 'login';
+export type AuditAction =
+  'create' | 'update' | 'delete' | 'assign' | 'login' | 'logout';
 
 export interface AuditAdmin {
   id: string;

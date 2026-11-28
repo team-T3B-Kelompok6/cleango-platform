@@ -2,6 +2,7 @@ import type { Order } from '@/types';
 import { list } from '@/lib/api';
 import { needsAssignment, newestOrderFirst } from '@/lib/order-flow';
 import { withOrderWorkTimes } from '@/lib/order-work-times';
+import { reportCompletionDate } from '@/features/reports/data/reportRules';
 
 const JAKARTA = 'Asia/Jakarta';
 
@@ -50,9 +51,16 @@ function summarize(orders: Order[], now = new Date()): DashboardSummary {
       today: daily.length,
       working: count('Sedang Dikerjakan'),
       waiting: daily.filter(needsAssignment).length,
-      done: count('Selesai'),
+      // Selesai hari ini memakai waktu selesai aktual; baris lama tanpa
+      // completedAt/completed_at jatuh kembali ke tanggal jadwal.
+      done: orders.filter(
+        (order) =>
+          order.status === 'Selesai' &&
+          reportCompletionDate(order).date === today,
+      ).length,
     },
-    recent: orders.slice(0, 3),
+    // Tiga pesanan terbaru global, termasuk jadwal di luar hari ini.
+    recent: [...orders].sort(newestOrderFirst).slice(0, 3),
     greeting: longDate(now),
     updatedAt: clock(now),
   };

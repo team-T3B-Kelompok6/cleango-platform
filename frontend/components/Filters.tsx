@@ -27,12 +27,14 @@ const validDate = (value: string | null) =>
 export function Filters({
   tabs = [],
   tabIcons = {},
+  equalWidthTabs = false,
   date = false,
   dateCounts = {},
   today = '',
 }: {
   tabs?: string[];
   tabIcons?: Record<string, string>;
+  equalWidthTabs?: boolean;
   date?: boolean;
   dateCounts?: Record<string, number>;
   today?: string;
@@ -70,7 +72,7 @@ export function Filters({
       }
       const below = window.innerHeight - anchor.bottom - 28;
       const above = anchor.top - top - 12;
-      const center = Math.max(below, above) < 240;
+      const center = window.innerWidth < 640 || Math.max(below, above) < 240;
       const useAbove = below < 200 && above > below;
       const room = Math.max(
         0,
@@ -204,7 +206,7 @@ export function Filters({
         </div>
       )}
       {tabs.length > 0 && (
-        <Tabs label="Filter daftar">
+        <Tabs label="Filter daftar" equalWidth={equalWidthTabs}>
           {tabs.map((tab, index) => (
             <TabButton
               key={tab}

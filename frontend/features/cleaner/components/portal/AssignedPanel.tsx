@@ -41,7 +41,7 @@ export function AssignedPanel({
         <div className="min-w-0 flex-1">
           <div className={sectionHeadingClass + ' mb-6'}>
             <h2 className="text-base leading-[1.55] font-semibold text-ink">
-              {task.demo ? 'Bagikan lokasi' : 'Nyalakan GPS HP Anda'}
+              Nyalakan GPS HP Anda
             </h2>
             <span className={metaTextClass}>
               {sharing
@@ -52,11 +52,9 @@ export function AssignedPanel({
             </span>
           </div>
           <p className="text-xs leading-[1.7] break-words text-ink-muted">
-            {task.demo
-              ? 'Pratinjau lokasi. GPS langsung belum terhubung.'
-              : sharing
-                ? 'GPS HP sedang berbagi lokasi secara berkala ke admin dan pelanggan. Browser harus tetap terbuka (tidak ada jaminan berjalan di latar belakang).'
-                : 'Bagikan lokasi saat siap berangkat. Konfirmasikan kedatangan melalui tombol di halaman tugas.'}
+            {sharing
+              ? 'GPS HP sedang berbagi lokasi secara berkala ke admin dan pelanggan. Browser harus tetap terbuka (tidak ada jaminan berjalan di latar belakang).'
+              : 'Bagikan lokasi saat siap berangkat. Konfirmasikan kedatangan melalui tombol di halaman tugas.'}
           </p>
           <Button
             size="sm"
@@ -68,11 +66,9 @@ export function AssignedPanel({
             <UiIcon name="pin" />
             {busy === 'location'
               ? 'Memperbarui lokasi…'
-              : task.demo
-                ? 'Perbarui lokasi contoh'
-                : sharing
-                  ? 'Hentikan Berbagi Lokasi'
-                  : 'Mulai Berbagi Lokasi GPS'}
+              : sharing
+                ? 'Hentikan Berbagi Lokasi'
+                : 'Mulai Berbagi Lokasi GPS'}
           </Button>
         </div>
       </section>

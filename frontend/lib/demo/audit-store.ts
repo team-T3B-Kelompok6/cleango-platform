@@ -29,6 +29,7 @@ export function recordDemoAudit(
     delete: 'Menghapus',
     assign: 'Mengatur penugasan',
     login: 'Masuk ke portal admin',
+    logout: 'Keluar dari portal admin',
   };
   (store.auditLogs ??= []).unshift({
     id: 'DEMO-AUDIT-' + randomUUID(),
@@ -37,8 +38,8 @@ export function recordDemoAudit(
     entityType,
     entityId,
     summary:
-      action === 'login'
-        ? verbs.login
+      action === 'login' || action === 'logout'
+        ? verbs[action]
         : `${verbs[action]} ${auditEntityName(entityType).toLowerCase()} ${name}`,
     createdAt: new Date().toISOString(),
     before: auditSnapshot(before) as AuditLog['before'],
@@ -125,7 +126,9 @@ export function seedAuditExamples(store: DemoAuditStore) {
     summary:
       item.action === 'login'
         ? 'Masuk ke portal admin'
-        : `${{ create: 'Menambahkan', update: 'Mengubah', delete: 'Menghapus', assign: 'Mengatur penugasan' }[item.action]} ${item.name}`,
+        : item.action === 'logout'
+          ? 'Keluar dari portal admin'
+          : `${{ create: 'Menambahkan', update: 'Mengubah', delete: 'Menghapus', assign: 'Mengatur penugasan' }[item.action]} ${item.name}`,
     createdAt: new Date(now - (index * 9 + 1) * 3600000).toISOString(),
     before: item.before,
     after: item.after,

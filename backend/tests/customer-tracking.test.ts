@@ -3,14 +3,19 @@ import jwt from 'jsonwebtoken';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const find = vi.hoisted(() => vi.fn());
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
-vi.mock('../src/model/cleaner-task.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/cleaner-task.model.js')>()),
-  findCustomerTask: find,
-}));
+vi.mock(
+  '../src/modules/cleaner-task/cleaner-task.model.js',
+  async (original) => ({
+    ...(await original<
+      typeof import('../src/modules/cleaner-task/cleaner-task.model.js')
+    >()),
+    findCustomerTask: find,
+  }),
+);
 import { createApp } from '../src/app.js';
 const app = createApp();
 const token = jwt.sign(
@@ -96,38 +101,90 @@ describe('owned booking ETA', () => {
   });
   it.each([
     { departedAt: null, orderStatus: 'assigned' },
-    { startedAt: now - 1000, orderStatus: 'in_progress' },
     { completedAt: new Date(now), orderStatus: 'completed' },
     { orderStatus: 'cancelled' },
     { linkStatus: 'revoked' },
     { linkExpiresAt: new Date(now) },
-
   ])('does not invent a route for unavailable travel %j', async (changes) => {
     find.mockResolvedValue({ ...row, ...changes });
     expect((await get()).status).toBe(409);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('reports an active job as arrived without a route or estimate', async () => {
+    find.mockResolvedValue({
+      ...row,
+      startedAt: now - 1000,
+      orderStatus: 'in_progress',
+    });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      orderId: '9',
+      destination: { latitude: -7.94, longitude: 112.62 },
+      departedAt: '2026-10-25T01:59:00.000Z',
+      cleaner: { latitude: -7.97, longitude: 112.61 },
+      locationUpdatedAt: '2026-10-25T01:59:50.000Z',
+      routeStatus: 'arrived',
+      routeMessage: 'Petugas sudah tiba.',
+      path: [],
+      source: null,
+      distanceMeters: null,
+      baselineEtaSeconds: null,
+      etaSeconds: null,
+      etaMinutes: null,
+      estimatedArrivalAt: null,
+      modelVersion: null,
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
   it.each([
     { locationUpdatedAt: null },
     { locationUpdatedAt: now - 300000 },
     { locationUpdatedAt: now + 1000 },
-  ])('returns no route but retains valid GPS when fix is stale/missing %j', async (changes) => {
-    find.mockResolvedValue({ ...row, ...changes });
-    const response = await get();
-    expect(response.status).toBe(200);
-    expect(response.body.data).toMatchObject({
-      cleaner: { latitude: -7.97, longitude: 112.61 },
-      routeStatus: 'stale', path: [], etaSeconds: null,
-    });
-    expect(fetch).not.toHaveBeenCalled();
-  });
+  ])(
+    'returns no route but retains valid GPS when fix is stale/missing %j',
+    async (changes) => {
+      find.mockResolvedValue({ ...row, ...changes });
+      const response = await get();
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        cleaner: { latitude: -7.97, longitude: 112.61 },
+        routeStatus: 'stale',
+        path: [],
+        etaSeconds: null,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
   it('allows GPS younger than the stale boundary', async () => {
     find.mockResolvedValue({ ...row, locationUpdatedAt: now - 299999 });
     expect((await get()).status).toBe(200);
   });
-  it('does not send invalid stored coordinates to the routing provider', async () => {
-    find.mockResolvedValue({ ...row, latitude: null });
-    expect((await get()).status).toBe(409);
+  it('waits without fabricating coordinates when stored GPS is missing', async () => {
+    find.mockResolvedValue({
+      ...row,
+      latitude: null,
+      longitude: null,
+      locationUpdatedAt: null,
+    });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      orderId: '9',
+      destination: { latitude: -7.94, longitude: 112.62 },
+      cleaner: null,
+      locationUpdatedAt: null,
+      routeStatus: 'waiting',
+      path: [],
+      source: null,
+      distanceMeters: null,
+      baselineEtaSeconds: null,
+      etaSeconds: null,
+      etaMinutes: null,
+      estimatedArrivalAt: null,
+      modelVersion: null,
+    });
+    expect(response.body.data.cleaner).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
   it('returns a routing failure without a fabricated estimate', async () => {
@@ -137,7 +194,9 @@ describe('owned booking ETA', () => {
     expect(response.body.data).toMatchObject({
       cleaner: { latitude: -7.97, longitude: 112.61 },
       locationUpdatedAt: '2026-10-25T01:59:50.000Z',
-      routeStatus: 'unavailable', etaSeconds: null, path: [],
+      routeStatus: 'unavailable',
+      etaSeconds: null,
+      path: [],
     });
   });
 });

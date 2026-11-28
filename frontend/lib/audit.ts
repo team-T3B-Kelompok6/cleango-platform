@@ -7,6 +7,7 @@ export const auditActions: Record<AuditAction, string> = {
   delete: 'Hapus data',
   assign: 'Penugasan',
   login: 'Login',
+  logout: 'Logout',
 };
 
 const auditEntities: Record<string, string> = {
@@ -94,8 +95,8 @@ export function auditHasFilter(filters: AuditFilters) {
     filters.q ||
     filters.adminId ||
     filters.action ||
-    filters.from ||
-    filters.to
+    (filters.from && filters.from !== wibDay(-6)) ||
+    (filters.to && filters.to !== wibDay(0))
   );
 }
 
@@ -138,6 +139,22 @@ function validDate(value: string) {
   );
 }
 
+/** Tanggal WIB hari ini, atau bergeser [offsetDays]. */
+function wibDay(offsetDays = 0) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  const today = `${value('year')}-${value('month')}-${value('day')}`;
+  const date = new Date(today + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
+
 export function auditFilters(search: Search): {
   filters: AuditFilters;
   error?: string;
@@ -149,8 +166,8 @@ export function auditFilters(search: Search): {
     q: text('q'),
     adminId: text('adminId'),
     action: text('action'),
-    from: text('from'),
-    to: text('to'),
+    from: text('from') || wibDay(-6),
+    to: text('to') || wibDay(0),
     page,
   };
   if (filters.q.length > 150 || filters.adminId.length > 100)

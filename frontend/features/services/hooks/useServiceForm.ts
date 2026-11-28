@@ -5,6 +5,7 @@ import {
   composeFeaturePayload,
   serviceFormValues,
   validateServiceImage,
+  normalizeRupiah,
   type FeatureDraft,
 } from '../data/serviceFormRules';
 
@@ -23,7 +24,7 @@ export function useServiceForm({
   const [category, setCategory] = useState(defaults.category);
   const [duration, setDuration] = useState(defaults.duration);
   const [description, setDescription] = useState(defaults.description);
-  const [price, setPrice] = useState(defaults.price);
+  const [price, setPrice] = useState(normalizeRupiah(defaults.price));
   const [active, setActive] = useState(defaults.active);
   const [features, setFeatures] = useState<FeatureDraft[]>(defaults.features);
   const [file, setFile] = useState<File | null>(null);
@@ -64,6 +65,10 @@ export function useServiceForm({
     if (fileInput.current) fileInput.current.value = '';
   }
 
+  function setPriceRaw(value: string) {
+    setPrice(normalizeRupiah(value));
+  }
+
   function addFeature() {
     const key = nextFeature.current++;
     setFeatures((items) => [...items, { key, value: '' }]);
@@ -89,7 +94,7 @@ export function useServiceForm({
     description,
     setDescription,
     price,
-    setPrice,
+    setPrice: setPriceRaw,
     active,
     setActive,
     features,

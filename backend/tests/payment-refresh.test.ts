@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/db.js', () => ({ pool: { execute: vi.fn(), getConnection: vi.fn() } }));
-vi.mock('../src/lib/midtrans.js', () => ({ createSession: vi.fn(), readSession: vi.fn() }));
+vi.mock('../src/modules/payment/midtrans.js', () => ({ createSession: vi.fn(), readSession: vi.fn() }));
 
 import { pool } from '../src/lib/db.js';
 import { AppError } from '../src/lib/AppError.js';
-import { createSession as createMidtrans, readSession as readMidtrans } from '../src/lib/midtrans.js';
-import { refreshBookingPayment } from '../src/model/payment.model.js';
+import { createSession as createMidtrans, readSession as readMidtrans } from '../src/modules/payment/midtrans.js';
+import { refreshBookingPayment } from '../src/modules/payment/payment.model.js';
 
 type Row = Record<string, unknown>;
 let session: Row;
@@ -51,6 +51,25 @@ function expectNoCreation() {
   expect(statements.some((sql) => /^INSERT INTO (payment_sessions|payments)/.test(sql))).toBe(false);
 }
 
+async function query(options: { sql: string; rowsAsArray?: boolean }, values: unknown[] = []) {
+  expect(inTransaction).toBe(true);
+  expect(options.sql).toMatch(/^insert into `notifications` /);
+  expect(options.rowsAsArray).not.toBe(true);
+  if (values[4] === 'Pembayaran kedaluwarsa') {
+    expect(values).toEqual([
+      owner, bookingId, null, 'payment', 'Pembayaran kedaluwarsa',
+      'Batas pembayaran pesanan BK-9 telah berakhir.',
+    ]);
+  } else {
+    expect(values).toEqual([
+      owner, bookingId, null, 'payment', 'Pembayaran diterima',
+      'Pembayaran untuk pesanan BK-9 sudah diterima.',
+    ]);
+  }
+  statements.push(options.sql);
+  return [{ insertId: 88, affectedRows: 1 }, []];
+}
+
 function expectReadOnly() {
   expectNoCreation();
   expect(pool.getConnection).not.toHaveBeenCalled();
@@ -67,6 +86,7 @@ beforeEach(() => {
   vi.mocked(pool.execute).mockImplementation(execute as never);
   vi.mocked(pool.getConnection).mockResolvedValue({
     execute,
+    query,
     beginTransaction: vi.fn(async () => { inTransaction = true; }),
     commit: vi.fn(async () => { inTransaction = false; }),
     rollback: vi.fn(async () => { inTransaction = false; }),
@@ -84,7 +104,7 @@ describe('owned booking payment refresh', () => {
     expect(payment.status).toBe('paid');
     expect(session.status).toBe('completed');
     expect(readMidtrans).toHaveBeenCalledTimes(2);
-    expect(statements.filter((sql) => sql.startsWith('INSERT INTO notifications'))).toHaveLength(1);
+    expect(statements.filter((sql) => sql.startsWith('insert into `notifications`'))).toHaveLength(1);
     expectNoCreation();
   });
 
@@ -139,6 +159,7 @@ describe('owned booking payment refresh', () => {
     await refreshBookingPayment(owner, bookingId);
     expect(payment.status).toBe('expired');
     expect(session.status).toBe(status === 'CANCELED' ? 'canceled' : 'expired');
+    expect(statements.filter((sql) => sql.startsWith('insert into `notifications`'))).toHaveLength(1);
     expectNoCreation();
   });
 

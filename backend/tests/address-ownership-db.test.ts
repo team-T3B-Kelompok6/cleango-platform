@@ -55,7 +55,7 @@ suite('address ownership against real cleango DB (RUN_DB_TESTS=1)', () => {
 
   it('lets the owner create, read and update their own address', async () => {
     const { insertAddress, findAddressById, updateAddressById } = await import(
-      '../src/model/address.model.js'
+      '../src/modules/customer/address.model.js'
     );
     const created = await insertAddress(owner, input('Rumah', true));
     addressId = created.id;
@@ -66,7 +66,7 @@ suite('address ownership against real cleango DB (RUN_DB_TESTS=1)', () => {
 
   it('hides another customer address on read, update and delete', async () => {
     const { findAddressById, updateAddressById, deleteAddressById } = await import(
-      '../src/model/address.model.js'
+      '../src/modules/customer/address.model.js'
     );
     expect(await findAddressById(addressId, other)).toBeNull();
     expect(await updateAddressById(addressId, other, { label: 'Curian' })).toBeNull();

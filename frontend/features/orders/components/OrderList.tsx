@@ -8,6 +8,7 @@ export async function OrderList({
   resource,
   config,
   edit,
+  shownFrom = 1,
 }: RecordListProps) {
   if (resource !== 'orders') return null;
 
@@ -19,16 +20,17 @@ export async function OrderList({
   }
 
   return (
-    <>
-      {(shown as Order[]).map((order) => (
+    <div className="grid grid-cols-2 gap-12 max-sm:grid-cols-1">
+      {(shown as Order[]).map((order, index) => (
         <OrderRow
           key={order.id}
           order={order}
           staff={staff}
           path={config.path}
           edit={edit}
+          displayNumber={shownFrom + index}
         />
       ))}
-    </>
+    </div>
   );
 }

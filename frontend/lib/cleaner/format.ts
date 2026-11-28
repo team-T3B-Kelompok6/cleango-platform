@@ -30,9 +30,3 @@ export function requestKey() {
     Date.now().toString(36) + '_' + Math.random().toString(36).slice(2)
   );
 }
-
-export const demoCleanerLocations: Record<string, [number, number]> = {
-  'DEMO-ORD-01': [-7.94974, 112.63092],
-  'DEMO-ORD-02': [-7.98018, 112.63063],
-  'DEMO-ORD-03': [-7.96792, 112.65354],
-};

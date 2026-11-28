@@ -5,10 +5,10 @@ import {
   chatTokens,
   normalizeChatText,
   smallTalkReply,
-} from '../src/lib/chatbot-text.js';
-import { knowledgeFor } from '../src/lib/chatbot-knowledge.js';
-import { orderReferenceIn } from '../src/lib/chatbot.js';
-import { chat } from '../src/controller/chatbot.controller.js';
+} from '../src/modules/chatbot/chatbot-text.js';
+import { knowledgeFor } from '../src/modules/chatbot/chatbot-knowledge.js';
+import { orderReferenceIn } from '../src/modules/chatbot/chatbot.js';
+import { chat } from '../src/modules/chatbot/chatbot.controller.js';
 
 describe('bounded chat language normalization', () => {
   it.each([

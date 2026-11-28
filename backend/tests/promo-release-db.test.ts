@@ -65,7 +65,7 @@ suite('promo quota release on cancel and redeem on payment (RUN_DB_TESTS=1)', ()
 
   it('releases the quota and decrements used_count when the booking is cancelled', async () => {
     const { createBooking, cancelCustomerBooking } = await import(
-      '../src/model/booking.model.js'
+      '../src/modules/booking/booking.model.js'
     );
     const created = await createBooking({
       customerId: userId,
@@ -100,9 +100,9 @@ suite('promo quota release on cancel and redeem on payment (RUN_DB_TESTS=1)', ()
   });
 
   it('marks the promo usage as redeemed when the payment is paid', async () => {
-    const { createBooking } = await import('../src/model/booking.model.js');
+    const { createBooking } = await import('../src/modules/booking/booking.model.js');
     const { startBookingPayment, applyPaymentEvent } = await import(
-      '../src/model/payment.model.js'
+      '../src/modules/payment/payment.model.js'
     );
     const created = await createBooking({
       customerId: userId,

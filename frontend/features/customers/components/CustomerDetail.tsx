@@ -8,6 +8,7 @@ import {
   customerStats,
 } from '@/lib/customers';
 import { orderTimeText } from '@/lib/order-flow';
+import { displayPhone } from '@/lib/customer-contact';
 import { StatusBadge, UiIcon } from '@/components/ui';
 import { Initials } from '@/components/ui';
 import { InfoCard } from './InfoCard';
@@ -80,7 +81,7 @@ export function CustomerDetail({
       <div className={detailGridClass}>
         <InfoCard icon="phone" label="Kontak WhatsApp & email">
           <strong className="block text-base leading-[1.65] font-semibold break-words text-ink">
-            {customer.phone || 'Nomor belum ditambahkan'}
+            {displayPhone(customer.phone) || 'Nomor belum ditambahkan'}
           </strong>
           <p className="mt-1 text-sm leading-[1.6] break-words text-ink-muted">
             {customer.email || 'Email belum ditambahkan'}

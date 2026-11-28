@@ -1,5 +1,6 @@
 import type { Order } from '@/types';
 import { rupiah } from '@/lib/resources';
+import { reportCompletionDate } from '../data/reportRules';
 import { InvoiceDialog } from './InvoiceDialog';
 import {
   reportAmountClass,
@@ -12,11 +13,13 @@ export function ReportRow({ order }: { order: Order }) {
   const payment = order.paymentMethod
     ? ' · Pembayaran: ' + order.paymentMethod
     : '';
+  const { date, fromActual } = reportCompletionDate(order);
   return (
     <article className={reportRowClass}>
       <div className={reportRowMainClass}>
         <small className="text-xs leading-[1.5] text-ink-faint">
-          #{order.invoiceId || order.id} · {order.date}
+          #{order.invoiceId || order.id} · {date}
+          {!fromActual ? ' (jadwal)' : ''}
         </small>
         <h3 className="mt-5 text-md leading-[1.4] font-semibold break-words text-ink">
           {order.customer}

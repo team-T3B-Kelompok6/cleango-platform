@@ -19,6 +19,7 @@ import {
 import type { Search } from '@/types';
 import type { AuditPage } from '@/types/audit';
 import { AuditFilterBar } from '../components/AuditFilterBar';
+import { AuditLiveSync } from '../components/AuditLiveSync';
 import { AuditList } from '../components/AuditList';
 import { AuditMetrics } from '../components/AuditMetrics';
 import { AuditState } from '../components/AuditState';
@@ -52,6 +53,13 @@ export async function AuditPage({ search }: { search: Search }) {
   const { filters: filterCopy, states, demo } = AUDIT_COPY;
   return (
     <div className="grid gap-20">
+      {!loading && filters.page === 1 && (
+        <AuditLiveSync
+          query={auditQuery(filters)}
+          first={data[0]?.id ?? ''}
+          total={meta.total}
+        />
+      )}
       <PageHeader
         title={AUDIT_COPY.title}
         description={AUDIT_COPY.description}

@@ -32,7 +32,7 @@ export function AdminShell({
       <LiveSync />
       <a
         href="#main-content"
-        className="fixed top-[-60px] left-260 z-100 bg-surface p-12 transition-[top] focus:top-10 group-data-[collapsed=true]:left-20"
+        className="fixed top-[-60px] left-260 z-100 bg-surface p-12 transition-[top] focus:top-10 group-data-[collapsed=true]:left-20 max-sm:left-12 max-sm:group-data-[collapsed=true]:left-12"
       >
         {SHELL_COPY.skipToContent}
       </a>

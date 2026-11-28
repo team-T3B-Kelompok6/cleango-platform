@@ -3,12 +3,14 @@ import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { randomBytes } from 'node:crypto';
+import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
 
 suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () => {
   let db: mysql.Connection;
+  let qaVerified = false;
   let customerId = 0;
   let adminId = 0;
   let cleanerId = 0;
@@ -21,13 +23,14 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
   const bookings: number[] = [];
 
   beforeAll(async () => {
-    db = await mysql.createConnection({
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: 'cleango',
-    });
+    db = await mysql.createConnection(readQaConfig());
+    await assertQaInstance(db);
+    qaVerified = true;
+    const [seedAdmins] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
+    );
+    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
+    adminId = Number(seedAdmins[0]!.id);
     const stamp = Date.now();
     const [customer] = await db.execute<ResultSetHeader>(
       `INSERT INTO users (name, email, password_hash, role, is_active)
@@ -35,12 +38,6 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
       [`uji-hold-customer-${stamp}@test.local`],
     );
     customerId = Number(customer.insertId);
-    const [admin] = await db.execute<ResultSetHeader>(
-      `INSERT INTO users (name, email, password_hash, role, is_active)
-       VALUES ('uji-hold-admin', ?, 'x', 'admin', TRUE)`,
-      [`uji-hold-admin-${stamp}@test.local`],
-    );
-    adminId = Number(admin.insertId);
     const [address] = await db.execute<ResultSetHeader>(
       `INSERT INTO addresses
          (user_id, label, recipient_name, recipient_phone, street_address, city, province, is_primary)
@@ -96,7 +93,8 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
   });
 
   afterAll(async () => {
-    if (db) {
+    try {
+    if (qaVerified) {
       if (bookings.length) {
         await db.query('DELETE FROM cleaner_assignments WHERE booking_id IN (?)', [bookings]);
         await db.query('DELETE FROM booking_status_history WHERE booking_id IN (?)', [bookings]);
@@ -105,14 +103,14 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
       if (addressId) await db.execute('DELETE FROM addresses WHERE id = ?', [addressId]);
       if (serviceId) await db.execute('DELETE FROM services WHERE id = ?', [serviceId]);
       if (cleanerId) await db.execute('DELETE FROM cleaners WHERE id = ?', [cleanerId]);
-      if (customerId || adminId)
-        await db.query('DELETE FROM users WHERE id IN (?)', [[customerId, adminId]]);
-      await db.end();
+      if (customerId)
+        await db.execute("DELETE FROM users WHERE id = ? AND role = 'customer'", [customerId]);
     }
+    } finally { if (db) await db.end(); }
   });
 
   it('cancels a booking during the 15 second hold and records history', async () => {
-    const { cancelCustomerBooking } = await import('../src/model/booking.model.js');
+    const { cancelCustomerBooking } = await import('../src/modules/booking/booking.model.js');
     expect(await cancelCustomerBooking(customerId, holdFuture)).toEqual({ ok: true });
     const [rows] = await db.query<RowDataPacket[]>(
       'SELECT status, cancellation_reason AS reason FROM bookings WHERE id = ?',
@@ -128,7 +126,7 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
   });
 
   it('allows cancellation after the hold but rejects an assigned booking', async () => {
-    const { cancelCustomerBooking } = await import('../src/model/booking.model.js');
+    const { cancelCustomerBooking } = await import('../src/modules/booking/booking.model.js');
     expect(await cancelCustomerBooking(customerId, holdPast)).toEqual({ ok: true });
     expect(await cancelCustomerBooking(customerId, assignedHold)).toEqual({
       ok: false,
@@ -137,7 +135,7 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
   });
 
   it('returns the short hold as a UTC instant for the customer clock', async () => {
-    const { findCustomerBooking, listCustomerBookings } = await import('../src/model/booking.model.js');
+    const { findCustomerBooking, listCustomerBookings } = await import('../src/modules/booking/booking.model.js');
     const [rows] = await db.query<RowDataPacket[]>(
       'SELECT TIMESTAMPDIFF(SECOND, NOW(), hold_until) AS remaining FROM bookings WHERE id = ?',
       [assignGuard],
@@ -156,7 +154,7 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
   });
 
   it('blocks admin assignment while the booking is held', async () => {
-    const { assignCleaner } = await import('../src/model/cleaner-task.model.js');
+    const { assignCleaner } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     await expect(
       assignCleaner({
         bookingId: assignGuard,
@@ -167,7 +165,7 @@ suite('booking hold and cancellation against the database (RUN_DB_TESTS=1)', () 
       }),
     ).rejects.toMatchObject({ code: 'BOOKING_ON_HOLD' });
 
-    const { updateBookingById } = await import('../src/model/order.model.js');
+    const { updateBookingById } = await import('../src/modules/order/order.model.js');
     await expect(
       updateBookingById(
         assignGuard,

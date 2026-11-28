@@ -6,7 +6,7 @@ import {
   isValidSlot,
   slotStartMinutes,
   validateBookingDate,
-} from '../src/model/booking.model.js';
+} from '../src/modules/booking/booking.model.js';
 
 function jakartaToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());

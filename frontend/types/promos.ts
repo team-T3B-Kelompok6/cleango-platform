@@ -21,11 +21,10 @@ export interface PromoInput {
 export interface Promo extends PromoInput {
   id: string;
   usedCount?: number;
+  // Jatah aktif termasuk penahanan sementara; terpisah dari angka Dipakai.
+  activeUsageCount?: number;
 }
-export interface Promo extends PromoInput {
-  id: string;
-  usedCount?: number;
-}
+
 export interface PromoActionState extends FormState {
   promo?: Promo;
 }

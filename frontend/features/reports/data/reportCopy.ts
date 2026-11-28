@@ -6,11 +6,13 @@ export const REPORT_COPY = {
     title: 'Pilih Periode Laporan',
     subtitle: 'Ringkasan dan unduhan mengikuti periode terpilih.',
     label: 'Bulan laporan',
+    from: 'Dari tanggal',
+    to: 'Sampai tanggal',
     apply: 'Terapkan',
     all: 'Semua periode',
   },
   chart: {
-    title: 'Tren Pendapatan Mingguan',
+    title: 'Tren Nilai Pesanan Selesai Mingguan',
     captionMonth: 'Akumulasi pesanan selesai pada bulan terpilih',
     captionAll:
       'Akumulasi pesanan selesai dari seluruh periode, dikelompokkan menurut minggu dalam bulan',

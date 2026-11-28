@@ -15,18 +15,24 @@ import {
 } from '../data/categoryValidation';
 import { noticeClass } from '../data/categoryStyles';
 import type { ManagedCategory } from '../data/categoryTypes';
+import type { Category } from '@/types';
 
 /** Konfirmasi hapus kategori, termasuk opsi menghapus seluruh layanannya. */
 export function CategoryDeleteForm({
   category,
+  resource,
   onCancel,
   onBusy,
 }: {
   category: ManagedCategory;
+  resource: Category['resource'];
   onCancel: () => void;
   onBusy?: (busy: boolean) => void;
 }) {
-  const [state, action, pending] = useActionState(removeCategory, {});
+  const [state, action, pending] = useActionState(
+    removeCategory.bind(null, resource),
+    {},
+  );
   const [deleteServices, setDeleteServices] = useState(false);
   const id = useId();
   const close = useDialogClose();
@@ -60,9 +66,10 @@ export function CategoryDeleteForm({
           {categoryDeleteMessage({
             name: category.name,
             serviceCount: category.serviceCount,
+            resource,
           })}
         </p>
-        {category.serviceCount > 0 && (
+        {resource === 'services' && category.serviceCount > 0 && (
           <label className="flex cursor-pointer items-start gap-12 rounded-md border border-line p-14">
             <input
               type="checkbox"
@@ -85,9 +92,11 @@ export function CategoryDeleteForm({
           </label>
         )}
         <p className="text-base leading-[1.6] text-ink-muted">
-          {deleteServices
-            ? 'Layanan di dalam kategori ini akan dihapus bersama kategori.'
-            : 'Pindahkan layanan ke kategori lain bila masih ingin menyimpannya.'}
+          {resource === 'services'
+            ? deleteServices
+              ? 'Layanan di dalam kategori ini akan dihapus bersama kategori.'
+              : 'Pindahkan layanan ke kategori lain bila masih ingin menyimpannya.'
+            : 'Kategori FAQ yang dipakai FAQ tidak dapat dihapus.'}
         </p>
         {state.message && (
           <p className={noticeClass} role="alert">
@@ -102,9 +111,15 @@ export function CategoryDeleteForm({
         <SubmitButton
           className="inline-flex min-h-40 items-center justify-center rounded-md border border-danger bg-danger px-14 py-8 text-base font-bold whitespace-nowrap text-white transition-colors enabled:hover:brightness-95 disabled:opacity-45"
           pendingLabel="Menghapus…"
-          disabled={category.serviceCount > 0 && !deleteServices}
+          disabled={
+            resource === 'services' &&
+            category.serviceCount > 0 &&
+            !deleteServices
+          }
         >
-          {categoryDeleteLabel(deleteServices)}
+          {resource === 'services'
+            ? categoryDeleteLabel(deleteServices)
+            : 'Hapus kategori'}
         </SubmitButton>
       </DialogFooter>
     </form>

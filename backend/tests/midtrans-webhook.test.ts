@@ -3,13 +3,13 @@ import express from 'express';
 import request from 'supertest';
 import { createHash } from 'node:crypto';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), apply: vi.fn(), production: false }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), apply: vi.fn(), refund: vi.fn(), reconcile: vi.fn(), production: false }));
 vi.mock('../src/config/env.js', () => ({ getEnv: () => ({ MIDTRANS_SERVER_KEY: 'test-key', MIDTRANS_IS_PRODUCTION: mocks.production }) }));
-vi.mock('../src/lib/midtrans.js', async (original) => ({
-  ...await original<typeof import('../src/lib/midtrans.js')>(), readSession: mocks.read,
+vi.mock('../src/modules/payment/midtrans.js', async (original) => ({
+  ...await original<typeof import('../src/modules/payment/midtrans.js')>(), readSession: mocks.read, readConfirmedRefund: mocks.refund,
 }));
-vi.mock('../src/model/payment.model.js', () => ({ applyMidtransSessionEvent: mocks.apply }));
-import { postMidtransWebhook } from '../src/controller/payment.controller.js';
+vi.mock('../src/modules/payment/payment.model.js', () => ({ applyMidtransSessionEvent: mocks.apply, reconcileFullRefund: mocks.reconcile }));
+import { postMidtransWebhook } from '../src/modules/payment/payment.controller.js';
 import { globalErrorHandler } from '../src/middleware/error.middleware.js';
 const app = express();
 app.post('/api/payments/webhook/midtrans', express.json(), postMidtransWebhook);
@@ -60,6 +60,18 @@ describe('Midtrans notification endpoint', () => {
     expect((await request(app).post('/api/payments/webhook/midtrans').send(body)).status).toBe(200);
     expect(mocks.apply).toHaveBeenCalledWith({ sessionId: orderId, referenceId: orderId, amount: 150000, status: 'paid' });
   });
+  it('reconciles a signed full refund only after bank confirmation and an exact amount', async () => {
+    const event = { ...body, transaction_status: 'refund' };
+    mocks.refund.mockResolvedValueOnce(null).mockResolvedValueOnce(1).mockResolvedValueOnce(150000);
+    const call = () => request(app).post('/api/payments/webhook/midtrans').send(event);
+    expect((await call()).body).toMatchObject({ ignored: true });
+    expect((await call()).status).toBe(409);
+    expect(mocks.reconcile).not.toHaveBeenCalled();
+    expect((await call()).body).toEqual({ data: { status: 'refunded' } });
+    expect(mocks.reconcile).toHaveBeenCalledWith(orderId, 150000);
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
   it('ignores pending even if callback claims settlement', async () => {
     mocks.read.mockResolvedValue({ sessionId: orderId, referenceId: orderId, amount: 150000, status: 'ACTIVE', currency: 'IDR' });
     expect((await request(app).post('/api/payments/webhook/midtrans').send({ ...body, transaction_status: 'settlement' })).status).toBe(200);

@@ -117,6 +117,8 @@ export async function saveAction(
   const staffPhoto = form.get('staffPhoto');
   const hasStaffPhoto = staffPhoto instanceof File && staffPhoto.size > 0;
   if (resource === 'staff') {
+    const trainerId = String(form.get('trainerId') ?? '').trim();
+    if (trainerId) data.trainerId = trainerId;
     if (
       hasStaffPhoto &&
       (!['image/jpeg', 'image/png', 'image/webp'].includes(staffPhoto.type) ||

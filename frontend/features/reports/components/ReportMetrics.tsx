@@ -6,10 +6,13 @@ export function ReportMetrics({
   total,
   customers,
   count,
+  legacyCompletion = 0,
 }: {
   total: number;
   customers: number;
   count: number;
+  /** Jumlah yang tanggalnya jatuh kembali ke jadwal (waktu selesai belum ada). */
+  legacyCompletion?: number;
 }) {
   return (
     <MetricGrid
@@ -17,9 +20,13 @@ export function ReportMetrics({
       className="mt-22 max-md:grid-cols-2 max-sm:grid-cols-1"
     >
       <MetricCard
-        label="Pendapatan selesai"
+        label="Nilai pesanan selesai"
         value={rupiah(total)}
-        note="Pesanan selesai dalam periode"
+        note={
+          legacyCompletion
+            ? `Pesanan selesai dalam periode · ${legacyCompletion} memakai tanggal jadwal karena waktu selesai belum tercatat`
+            : 'Pesanan selesai dalam periode'
+        }
         icon="services"
         uiIcon="wallet"
       />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canTransition, statusLabel } from '../src/lib/order-status.js';
+import { canTransition, statusLabel } from '../src/modules/order/order-status.js';
 
 describe('booking status transitions', () => {
   it('labels checkout reservations as awaiting payment', () => {

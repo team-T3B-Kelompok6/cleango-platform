@@ -28,10 +28,12 @@ const titles: Record<Resource, string> = {
 function DetailFooter({
   resource,
   href,
+  readOnly = false,
   onEdit,
 }: {
   resource: Resource;
   href?: string | null;
+  readOnly?: boolean;
   onEdit: () => void;
 }) {
   const close = useDialogClose();
@@ -68,10 +70,12 @@ function DetailFooter({
         <Button variant="ghost" onClick={() => close?.()}>
           Tutup
         </Button>
-        <Button type="button" onClick={onEdit}>
-          <UiIcon name="edit" />
-          {'Ubah ' + resources[resource].singular}
-        </Button>
+        {!readOnly && (
+          <Button type="button" onClick={onEdit}>
+            <UiIcon name="edit" />
+            {'Ubah ' + resources[resource].singular}
+          </Button>
+        )}
       </>
     </DialogFooter>
   );
@@ -85,6 +89,7 @@ export function RecordDetailModal({
   form,
   href,
   closeHref,
+  readOnly = false,
 }: {
   resource: Resource;
   id: string;
@@ -93,6 +98,7 @@ export function RecordDetailModal({
   form: ReactNode;
   href?: string | null;
   closeHref: string;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -139,7 +145,11 @@ export function RecordDetailModal({
       className={'record-detail-dialog ' + resource + '-detail-dialog'}
       onClose={() => router.replace(closeHref, { scroll: false })}
     >
-      {editing ? (
+      {readOnly ? (
+        <DialogBody className="flex flex-col gap-20 p-24">
+          {children}
+        </DialogBody>
+      ) : editing ? (
         <DialogCloseContext.Provider value={() => setEditing(false)}>
           {form}
         </DialogCloseContext.Provider>
@@ -151,6 +161,7 @@ export function RecordDetailModal({
           <DetailFooter
             resource={resource}
             href={href}
+            readOnly={readOnly}
             onEdit={() => setEditing(true)}
           />
         </>

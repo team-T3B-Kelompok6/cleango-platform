@@ -1,22 +1,91 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const pool = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn() }));
-vi.mock('../src/lib/db.js', () => ({ pool }));
-import { findCustomer, listCustomers } from '../src/model/customer.model.js';
-import { getReportSummary } from '../src/model/report.model.js';
+type QueryObject = { sql: string; rowsAsArray?: boolean };
+
+// Transport together: legacy string SQL dan object query Drizzle {sql, rowsAsArray}.
+const transport = vi.hoisted(() => {
+  let sqlite: DatabaseSync | undefined;
+
+  const bind = (value: unknown): SQLInputValue => {
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'bigint'
+    ) {
+      return value;
+    }
+    if (ArrayBuffer.isView(value)) return value;
+    throw new TypeError(`parameter SQLite tidak didukung: ${typeof value}`);
+  };
+  const bindAll = (values: unknown[] = []) => values.map(bind);
+  const isWrite = (sql: string) => /^\s*(insert|update|delete)\b/i.test(sql);
+  const sqlOf = (input: string | QueryObject) =>
+    typeof input === 'string' ? input : String(input?.sql ?? '');
+  const connection = (): DatabaseSync => {
+    if (!sqlite) throw new Error('transport SQLite belum diinisialisasi');
+    return sqlite;
+  };
+
+  function runWrite(sql: string, values: unknown[]) {
+    const info = connection().prepare(sql).run(...bindAll(values));
+    return [
+      { insertId: Number(info.lastInsertRowid), affectedRows: Number(info.changes) },
+      [],
+    ];
+  }
+
+  function query(input: string | QueryObject, values: unknown[] = []) {
+    const sql = sqlOf(input);
+    if (isWrite(sql)) return runWrite(sql, values);
+    const rows = connection().prepare(sql).all(...bindAll(values));
+    if (typeof input !== 'string' && input.rowsAsArray) {
+      return [rows.map((row) => Object.values(row)), []];
+    }
+    return [rows, []];
+  }
+
+  function execute(input: string | QueryObject, values: unknown[] = []) {
+    const sql = sqlOf(input);
+    if (isWrite(sql)) return runWrite(sql, values);
+    return [connection().prepare(sql).all(...bindAll(values)), []];
+  }
+
+  return {
+    use(db: DatabaseSync) {
+      sqlite = db;
+    },
+    query,
+    execute,
+  };
+});
+
+vi.mock('../src/lib/db.js', () => ({
+  pool: { query: transport.query, execute: transport.execute },
+}));
+
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  return { database: drizzle(transport), closeDatabase: async () => {} };
+});
+
+import { findCustomer, listCustomers } from '../src/modules/customer/customer.model.js';
+import { getReportSummary } from '../src/modules/report/report.model.js';
 
 let db: DatabaseSync;
 beforeEach(() => {
   vi.resetAllMocks();
   db = new DatabaseSync(':memory:');
+  transport.use(db);
   db.exec(`
     CREATE TABLE users (id INTEGER, name TEXT, email TEXT, phone TEXT, is_active INTEGER, created_at TEXT, role TEXT);
     CREATE TABLE addresses (user_id INTEGER, street_address TEXT, city TEXT, is_primary INTEGER);
     CREATE TABLE bookings (id INTEGER, customer_id INTEGER, total_amount INTEGER, status TEXT, scheduled_date TEXT, completed_at TEXT);
     CREATE TABLE payments (id INTEGER PRIMARY KEY, booking_id INTEGER UNIQUE, method TEXT, status TEXT, amount INTEGER, paid_at TEXT);
     CREATE TABLE reviews (rating INTEGER, created_at TEXT);
-    INSERT INTO users VALUES (1, 'Customer', 'test@example.invalid', NULL, 1, '2026-11-01', 'customer');
+    INSERT INTO users VALUES (1, 'Customer', 'test@example.invalid', NULL, 1, '2026-11-01 00:00:00', 'customer');
     INSERT INTO bookings VALUES
       (1, 1, 100, 'awaiting_payment', '2026-11-15', NULL),
       (2, 1, 200, 'awaiting_payment', '2026-11-15', NULL),
@@ -37,10 +106,6 @@ beforeEach(() => {
       (7, 'cash', 'pending', 700, NULL),
       (9, 'qris', 'paid', 900, '2026-11-15');
   `);
-  pool.query.mockImplementation(async (sql: string, params: number[] = []) => [
-    db.prepare(sql).all(...params).map((row) => ({ ...row, createdAt: new Date(String(row.createdAt)) })),
-  ]);
-  pool.execute.mockImplementation(async (sql: string, params: string[]) => [db.prepare(sql).all(...params)]);
 });
 afterEach(() => db.close());
 

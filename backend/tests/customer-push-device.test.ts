@@ -30,12 +30,12 @@ vi.mock('../src/middleware/auth.middleware.js', () => ({
   },
 }));
 
-vi.mock('../src/model/customer-push-device.model.js', () => ({
+vi.mock('../src/modules/notifications/customer-push-device.model.js', () => ({
   registerPushDevice: registerMock,
   unregisterPushDevice: unregisterMock,
 }));
 
-import { customerPushDeviceRouter } from '../src/routes/customer/push-device.routes.js';
+import { customerPushDeviceRouter } from '../src/modules/notifications/push-device.routes.js';
 
 const app = express();
 app.use(express.json());

@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, type ReactNode } from 'react';
 import type { Schedule, Staff } from '@/types';
-import { bookingStartSlots } from '@/lib/resources';
+import { scheduleShifts } from '@/lib/resources';
 import { scheduleStatusOptions } from '../data/scheduleRules';
 import {
   DialogBody,
@@ -39,7 +39,7 @@ export function ScheduleEditor({
   action: Action;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
-  const { uid, values, set, setStart, setEnd, person, options } =
+  const { uid, values, set, selectedShift, person, options } =
     useScheduleEditor({ schedule, staff });
   function props(name: string) {
     return {
@@ -97,63 +97,64 @@ export function ScheduleEditor({
             </select>,
             true,
           )}
-          <div className="col-span-full min-w-0">
-            <fieldset className="m-0 min-w-0 border-0 p-0">
-              <legend className={labelClass}>Pilihan shift kerja</legend>
-              <div className="grid grid-cols-3 gap-10 max-sm:grid-cols-1">
-                <label className="flex min-w-0 flex-col gap-6 rounded-md border border-line bg-canvas p-12">
-                  <span className="text-sm leading-[1.6] font-semibold text-ink">
-                    Jam mulai
-                  </span>
-                  <select
-                    id={uid + 'shift-start'}
-                    className={inputClass}
-                    value={values.start}
-                    onChange={(event) => setStart(event.target.value)}
-                  >
-                    {bookingStartSlots.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slot.replace(':', '.')} WIB
-                      </option>
-                    ))}
-                    {!bookingStartSlots.some(
-                      (slot) => slot === values.start,
-                    ) && (
-                      <option key="shift-start-existing" value={values.start}>
-                        {values.start.replace(':', '.')} WIB
-                      </option>
-                    )}
-                  </select>
-                </label>
-                <label className="flex min-w-0 flex-col gap-6 rounded-md border border-line bg-canvas p-12">
-                  <span className="text-sm leading-[1.6] font-semibold text-ink">
-                    Jam selesai
-                  </span>
+          <fieldset
+            className="col-span-full m-0 min-w-0 border-0 p-0"
+            aria-describedby={
+              state.errors?.time ? uid + 'time-error' : undefined
+            }
+          >
+            <legend className={labelClass}>Shift kerja</legend>
+            <input type="hidden" name="time" value={values.time} />
+            <div className="grid grid-cols-3 gap-10 max-sm:grid-cols-1">
+              {scheduleShifts.map(({ name, time }) => (
+                <label
+                  key={name}
+                  className={cn(
+                    'flex min-w-0 cursor-pointer items-center justify-center gap-6 rounded-control border border-line bg-canvas px-12 py-10 text-sm max-sm:justify-start',
+                    selectedShift === name &&
+                      'border-line-strong bg-accent-soft text-accent',
+                  )}
+                >
                   <input
-                    id={uid + 'shift-end'}
-                    className={inputClass}
-                    type="time"
-                    value={values.end}
-                    onChange={(event) => setEnd(event.target.value)}
+                    type="radio"
+                    name="shift"
+                    className="m-0"
+                    value={name}
+                    checked={selectedShift === name}
+                    onChange={() => set('time', time)}
                   />
+                  {name}
                 </label>
-              </div>
-            </fieldset>
-          </div>
+              ))}
+            </div>
+            {state.errors?.time && (
+              <small id={uid + 'time-error'} className={errorClass}>
+                {state.errors.time}
+              </small>
+            )}
+          </fieldset>
           {field(
             'date',
             'Tanggal shift',
             <input type="date" {...props('date')} className={inputClass} />,
           )}
-          {field(
-            'time',
-            'Jam shift',
-            <input
-              {...props('time')}
-              className={inputClass}
-              placeholder="13.00–17.00 WIB"
-            />,
-          )}
+          <div className="col-span-full min-w-0">
+            <label className="flex items-center gap-8 cursor-pointer">
+              <input
+                type="checkbox"
+                name="isDaily"
+                value="true"
+                checked={values.isDaily === 'true'}
+                onChange={(e) =>
+                  set('isDaily', e.target.checked ? 'true' : 'false')
+                }
+                className="rounded border-line"
+              />
+              <span className="text-sm font-medium">
+                Berlaku setiap hari (Shift Harian)
+              </span>
+            </label>
+          </div>
           <div className="col-span-full min-w-0">
             <fieldset className="m-0 min-w-0 border-0 p-0">
               <legend className={labelClass}>Status jadwal</legend>

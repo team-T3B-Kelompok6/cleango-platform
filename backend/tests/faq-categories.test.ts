@@ -18,15 +18,18 @@ const faqModel = vi.hoisted(() => ({
   insertFaq: vi.fn(),
   updateFaqById: vi.fn(),
   deleteFaqById: vi.fn(),
+  findFaqViewCount: vi.fn(),
+  incrementFaqView: vi.fn(),
 }));
-vi.mock('../src/model/category.model.js', () => categoryModel);
-vi.mock('../src/model/faq.model.js', () => faqModel);
-vi.mock('../src/model/user.model.js', () => ({
+vi.mock('../src/modules/catalog/category.model.js', () => categoryModel);
+vi.mock('../src/repositories/faq.repository.js', () => faqModel);
+vi.mock('../src/modules/auth/user.model.js', () => ({
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
 import { createApp } from '../src/app.js';
 import { createAccessToken } from '../src/lib/jwt.js';
+import * as faqService from '../src/services/faq.service.js';
 
 const app = createApp();
 const adminToken = createAccessToken({ id: 1, email: 'a@e.com', role: 'admin' } as never);
@@ -41,7 +44,9 @@ beforeEach(() => {
   categoryModel.countFaqsUsingCategory.mockResolvedValue(0);
   categoryModel.updateCategoryById.mockResolvedValue({ id: '9', name: 'Teknis Lanjutan', resource: 'faqs' });
   categoryModel.deleteCategoryById.mockResolvedValue(true);
-  faqModel.insertFaq.mockResolvedValue({ id: '1', category: 'Jadwal', question: 'Q', answer: 'A', published: true });
+  faqModel.insertFaq.mockResolvedValue(1);
+  faqModel.findFaq.mockResolvedValue({ id: 1, category: 'Jadwal', viewCount: 0, question: 'Q', answer: 'A', published: true, updatedAt: new Date('2026-01-01T00:00:00.000Z') });
+  faqModel.updateFaqById.mockResolvedValue(true);
 });
 
 describe('categories are separated per resource', () => {
@@ -64,6 +69,64 @@ describe('categories are separated per resource', () => {
 });
 
 describe('FAQ category validation', () => {
+  it('preserves DTO mapping and autocommit readback without category lookup for persistence calls', async () => {
+    const data = await faqService.insertFaq({ category: 'Internal', question: '', answer: '', published: false });
+    expect(categoryModel.listFaqCategoryNames).not.toHaveBeenCalled();
+    expect(faqModel.insertFaq).toHaveBeenCalledWith({ category: 'Internal', question: '', answer: '', published: false });
+    expect(faqModel.findFaq).toHaveBeenCalledWith(1);
+    expect(data).toEqual({ id: '1', category: 'Jadwal', viewCount: 0, question: 'Q', answer: 'A', published: true, updatedAt: '2026-01-01T00:00:00.000Z' });
+    faqModel.findFaq.mockResolvedValue(null);
+    await expect(faqService.insertFaq({ category: 'Internal', question: 'Q', answer: 'A', published: true })).rejects.toThrow('FAQ gagal dibaca setelah dibuat');
+  });
+
+  it('keeps empty persistence update separate from HTTP requireChanges', async () => {
+    await faqService.updateFaqById(1, {});
+    expect(faqModel.updateFaqById).toHaveBeenCalledWith(1, {});
+    expect(categoryModel.listFaqCategoryNames).not.toHaveBeenCalled();
+    faqModel.updateFaqById.mockClear();
+    const response = await auth('patch', '/api/faqs/1').send({});
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Tidak ada data yang diperbarui.');
+    expect(faqModel.updateFaqById).not.toHaveBeenCalled();
+  });
+
+  it('validates category then question then answer then boolean before missing-row 404', async () => {
+    faqModel.updateFaqById.mockResolvedValue(false);
+    for (const [body, field] of [
+      [{ category: 'Rumah', question: '', answer: '', published: 'yes' }, 'category'],
+      [{ question: 'x'.repeat(256), answer: '', published: 'yes' }, 'question'],
+      [{ answer: 'x'.repeat(3001), published: 'yes' }, 'answer'],
+      [{ published: 'yes' }, 'published'],
+    ] as const) {
+      const response = await auth('patch', '/api/faqs/999').send(body);
+      expect(response.status).toBe(400);
+      expect(Object.keys(response.body.errors)).toEqual([field]);
+    }
+    expect(faqModel.updateFaqById).not.toHaveBeenCalled();
+    const missing = await auth('patch', '/api/faqs/999').send({ answer: 'A' });
+    expect(missing.status).toBe(404);
+    expect(missing.body.message).toBe('FAQ tidak ditemukan.');
+  });
+
+  it('trims HTTP text, defaults published, accepts exact length limits', async () => {
+    const response = await auth('post', '/api/faqs').send({ category: ' Jadwal ', question: ` ${'Q'.repeat(255)} `, answer: 'A'.repeat(3000) });
+    expect(response.status).toBe(201);
+    expect(faqModel.insertFaq).toHaveBeenCalledWith({ category: 'Jadwal', question: 'Q'.repeat(255), answer: 'A'.repeat(3000), published: true });
+  });
+
+  it('keeps missing view distinct from zero and reads only after successful increment', async () => {
+    faqModel.incrementFaqView.mockResolvedValue(false);
+    expect(await faqService.incrementFaqView(9)).toBeNull();
+    expect(faqModel.findFaqViewCount).not.toHaveBeenCalled();
+    faqModel.incrementFaqView.mockResolvedValue(true);
+    faqModel.findFaqViewCount.mockResolvedValue(0);
+    expect(await faqService.recordFaqView(9)).toBe(0);
+    faqModel.findFaqViewCount.mockResolvedValue(null);
+    expect(await faqService.incrementFaqView(9)).toBe(0);
+    faqModel.incrementFaqView.mockResolvedValue(false);
+    await expect(faqService.recordFaqView(9)).rejects.toThrow('FAQ tidak ditemukan.');
+  });
+
   it('accepts a category that exists for FAQs', async () => {
     const response = await auth('post', '/api/faqs').send({
       category: 'Jadwal',

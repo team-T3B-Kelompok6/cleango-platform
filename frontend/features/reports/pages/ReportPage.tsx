@@ -1,4 +1,5 @@
 import { list } from '@/lib/api';
+import { withOrderWorkTimes } from '@/lib/order-work-times';
 import type { Order, Search } from '@/types';
 import { PageHeader, Pagination } from '@/components/ui';
 import {
@@ -6,8 +7,11 @@ import {
   groupReport,
   parseReportMonth,
   paymentBreakdown,
+  reportCompletionDate,
   reportHref,
   reportMonthLabel,
+  reportRange,
+  reportRangeLabel,
   reportSummary,
   reportTab,
   weeklyTotals,
@@ -26,7 +30,14 @@ import { REPORT_COPY } from '../data/reportCopy';
 export async function ReportPage({ params }: { params: Search }) {
   const month = parseReportMonth(params.month);
   const tab = reportTab(params.tab);
-  const visible = completedOrders(await list<Order>('orders'), month);
+  const range = reportRange(params);
+  const all = params.all === '1';
+  const orders = await withOrderWorkTimes(await list<Order>('orders'));
+  const visible = completedOrders(orders, month, range);
+  const legacyCompletion = visible.filter(
+    (order) => !reportCompletionDate(order).fromActual,
+  ).length;
+  const periodLabel = month ? reportMonthLabel(month) : reportRangeLabel(range);
   const { total, customers, count } = reportSummary(visible);
   const payments = paymentBreakdown(visible);
   const isSummary = tab === REPORT_TABS[0];
@@ -47,11 +58,18 @@ export async function ReportPage({ params }: { params: Search }) {
           <ReportActions
             month={month}
             tab={tab}
-            monthLabel={reportMonthLabel(month)}
+            periodLabel={periodLabel}
+            range={range}
+            all={all}
           />
         }
       />
-      <ReportMetrics total={total} customers={customers} count={count} />
+      <ReportMetrics
+        total={total}
+        customers={customers}
+        count={count}
+        legacyCompletion={legacyCompletion}
+      />
       <div className="mt-24 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-16 max-sm:grid-cols-1">
         <RevenueChart weeks={weeklyTotals(visible)} month={month} />
         <PaymentBreakdown
@@ -60,7 +78,7 @@ export async function ReportPage({ params }: { params: Search }) {
           missing={payments.missing}
         />
       </div>
-      <ReportTabs month={month} tab={tab} />
+      <ReportTabs month={month} tab={tab} range={range} all={all} />
       <ReportList
         key={tab}
         tab={tab}
@@ -74,7 +92,7 @@ export async function ReportPage({ params }: { params: Search }) {
         from={paged.from}
         to={paged.to}
         total={totalRows}
-        href={(page) => reportHref({ month, tab, page })}
+        href={(page) => reportHref({ month, tab, page, range, all })}
         label={REPORT_COPY.title}
       />
     </div>

@@ -209,15 +209,19 @@ assert.equal(
   (await api.listCategories('services')).at(-1).name,
   'Perawatan taman',
 );
-assert.ok((await actions.removeCategory({}, new FormData())).message);
 assert.ok(
-  (await actions.removeCategory({}, form('categoryId', 'forged'))).message,
+  (await actions.removeCategory('services', {}, new FormData())).message,
+);
+assert.ok(
+  (await actions.removeCategory('services', {}, form('categoryId', 'forged')))
+    .message,
 );
 assert.equal(deletes, 0);
 for (const active of [true, false]) {
   services = [{ id: '3', category: 'Perawatan taman', active }];
   assert.match(
-    (await actions.removeCategory({}, form('categoryId', '9'))).message,
+    (await actions.removeCategory('services', {}, form('categoryId', '9')))
+      .message,
     /masih digunakan/,
   );
 }
@@ -225,7 +229,8 @@ assert.equal(deletes, 0);
 services = [];
 conflict = true;
 assert.match(
-  (await actions.removeCategory({}, form('categoryId', '9'))).message,
+  (await actions.removeCategory('services', {}, form('categoryId', '9')))
+    .message,
   /masih digunakan/,
 );
 assert.ok(
@@ -235,7 +240,8 @@ assert.ok(
 );
 conflict = false;
 assert.equal(
-  (await actions.removeCategory({}, form('categoryId', '9'))).success,
+  (await actions.removeCategory('services', {}, form('categoryId', '9')))
+    .success,
   true,
 );
 assert.ok(
@@ -253,20 +259,23 @@ services = [
 const cascadeForm = form('categoryId', '9');
 cascadeForm.set('deleteServices', 'true');
 assert.match(
-  (await actions.removeCategory({}, cascadeForm)).message,
+  (await actions.removeCategory('services', {}, cascadeForm)).message,
   /masih digunakan/,
 );
 assert.equal(services.length, 3);
 cascadeForm.set('deleteServices', 'on');
 conflict = true;
 assert.match(
-  (await actions.removeCategory({}, cascadeForm)).message,
+  (await actions.removeCategory('services', {}, cascadeForm)).message,
   /masih digunakan/,
 );
 assert.equal(services.length, 3);
 assert.ok(categories.some((category) => category.id === 9));
 conflict = false;
-assert.equal((await actions.removeCategory({}, cascadeForm)).success, true);
+assert.equal(
+  (await actions.removeCategory('services', {}, cascadeForm)).success,
+  true,
+);
 assert.deepEqual(
   services.map((service) => service.id),
   ['5'],
@@ -372,19 +381,29 @@ const editForm = (name) => {
   data.set('categoryId', '99');
   return data;
 };
-assert.ok((await actions.updateCategory({}, new FormData())).message);
-assert.ok((await actions.updateCategory({}, editForm(''))).errors.name);
-assert.ok((await actions.updateCategory({}, editForm('Rumah'))).errors.name);
+assert.ok(
+  (await actions.updateCategory('services', {}, new FormData())).message,
+);
+assert.ok(
+  (await actions.updateCategory('services', {}, editForm(''))).errors.name,
+);
+assert.ok(
+  (await actions.updateCategory('services', {}, editForm('Rumah'))).errors.name,
+);
 const missingCategory = editForm('Hilang');
 missingCategory.set('categoryId', 'missing');
-assert.ok((await actions.updateCategory({}, missingCategory)).message);
+assert.ok(
+  (await actions.updateCategory('services', {}, missingCategory)).message,
+);
 assert.equal(patchedBodies.length, 0);
 assert.equal(
-  (await actions.updateCategory({}, editForm('Kategori lama'))).success,
+  (await actions.updateCategory('services', {}, editForm('Kategori lama')))
+    .success,
   true,
 );
 assert.equal(patchedBodies.length, 0);
 const renamed = await actions.updateCategory(
+  'services',
   {},
   editForm('  Kategori   baru  '),
 );
@@ -407,31 +426,44 @@ changeIcon.set(
   'categoryIcon',
   new File([new Uint8Array([1, 2, 3])], 'icon.png', { type: 'image/png' }),
 );
-assert.equal((await actions.updateCategory({}, changeIcon)).success, true);
+assert.equal(
+  (await actions.updateCategory('services', {}, changeIcon)).success,
+  true,
+);
 assert.equal(patchedBodies.at(-1).icon, '/uploads/updated-category.png');
 const removeIcon = editForm('Kategori baru');
 removeIcon.set('removeCategoryIcon', 'true');
-assert.equal((await actions.updateCategory({}, removeIcon)).success, true);
+assert.equal(
+  (await actions.updateCategory('services', {}, removeIcon)).success,
+  true,
+);
 assert.equal(patchedBodies.at(-1).icon, null);
 const previousPatches = patchedBodies.length;
-assert.equal((await actions.updateCategory({}, removeIcon)).success, true);
+assert.equal(
+  (await actions.updateCategory('services', {}, removeIcon)).success,
+  true,
+);
 assert.equal(patchedBodies.length, previousPatches);
 categories.find((category) => category.id === 99).icon = '/uploads/current.png';
 dropPatchIcon = true;
 assert.ok(
-  (await actions.updateCategory({}, editForm('Nama dengan ikon'))).errors
-    .categoryIcon,
+  (await actions.updateCategory('services', {}, editForm('Nama dengan ikon')))
+    .errors.categoryIcon,
 );
 dropPatchIcon = false;
 rejectPatch = true;
-const conflictEdit = await actions.updateCategory({}, editForm('Nama ditolak'));
+const conflictEdit = await actions.updateCategory(
+  'services',
+  {},
+  editForm('Nama ditolak'),
+);
 assert.equal(conflictEdit.success, undefined);
 assert.equal(conflictEdit.values.name, 'Nama ditolak');
 assert.match(conflictEdit.message, /digunakan/);
 rejectPatch = false;
 wrongPatchId = true;
 assert.match(
-  (await actions.updateCategory({}, editForm('ID salah'))).message,
+  (await actions.updateCategory('services', {}, editForm('ID salah'))).message,
   /Respons/,
 );
 wrongPatchId = false;
@@ -440,7 +472,10 @@ badEditIcon.set(
   'categoryIcon',
   new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' }),
 );
-assert.ok((await actions.updateCategory({}, badEditIcon)).errors.categoryIcon);
+assert.ok(
+  (await actions.updateCategory('services', {}, badEditIcon)).errors
+    .categoryIcon,
+);
 for (const body of [...createdBodies, ...patchedBodies])
   assert.ok(!('aiTargets' in body));
 const React = native('react');

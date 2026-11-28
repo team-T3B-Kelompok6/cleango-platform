@@ -2,8 +2,8 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
@@ -13,6 +13,8 @@ const models = vi.hoisted(() => ({
   inclusions: vi.fn(),
   promos: vi.fn(),
   order: vi.fn(),
+  orderCount: vi.fn(),
+  orderHistory: vi.fn(),
   groq: vi.fn(),
   databaseEnabled: true,
 }));
@@ -22,7 +24,7 @@ vi.mock('../src/config/env.js', async (original) => {
     getEnv: () => ({ ...actual.getEnv(), CHATBOT_DATABASE_ENABLED: models.databaseEnabled }),
   };
 });
-vi.mock('../src/model/faq.model.js', () => ({
+vi.mock('../src/modules/faq/faq.model.js', () => ({
   listFaqs: models.faqs,
   findFaq: vi.fn(async (id: number) => (await models.faqs()).find((item: { id: string }) => item.id === String(id)) ?? null),
   listPublishedFaqs: vi.fn(async () =>
@@ -31,20 +33,22 @@ vi.mock('../src/model/faq.model.js', () => ({
     ),
   ),
 }));
-vi.mock('../src/model/service.model.js', () => ({
+vi.mock('../src/modules/catalog/service.model.js', () => ({
   findServices: models.services,
   findServiceInclusions: models.inclusions,
 }));
-vi.mock('../src/model/chatbot.model.js', () => ({
+vi.mock('../src/modules/chatbot/chatbot.model.js', () => ({
   listChatPromos: models.promos,
   findChatOrder: models.order,
+  countChatOrders: models.orderCount,
+  listChatOrders: models.orderHistory,
 }));
-vi.mock('../src/lib/groq-chat.js', async (original) => ({
-  ...(await original<typeof import('../src/lib/groq-chat.js')>()),
+vi.mock('../src/modules/chatbot/groq-chat.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/chatbot/groq-chat.js')>()),
   askGroq: models.groq,
 }));
 import { createApp } from '../src/app.js';
-import { replyToChat } from '../src/lib/chatbot.js';
+import { replyToChat } from '../src/modules/chatbot/chatbot.js';
 const app = createApp();
 let requestTime = Date.now();
 const token = (id: number, role = 'customer') =>
@@ -750,6 +754,20 @@ describe('chatbot grounding and access', () => {
     expect(result.source).toBe('order');
     expect(models.groq).not.toHaveBeenCalled();
   });
+  it('melaporkan tunai sebagai bayar di lokasi, bukan menunggu pembayaran', async () => {
+    models.order.mockResolvedValue({
+      bookingCode: 'CL-321',
+      service: 'Deep Cleaning',
+      status: 'awaiting_payment',
+      date: '2026-10-18',
+      time: '09:00',
+      paymentStatus: 'pending',
+      paymentMethod: 'cash',
+    });
+    const result = await replyToChat(input('Status pesanan CL-321?'), 7);
+    expect(result.answer).toContain('Tunai, dibayar di lokasi');
+    expect(result.answer).not.toContain('Menunggu pembayaran');
+  });
   it('does not distinguish someone else’s order from an unknown reference', async () => {
     const result = await replyToChat(input('Status order CL-999'), 7);
     expect(result.answer).toContain('tidak ditemukan pada akun Anda');
@@ -1081,5 +1099,32 @@ describe('chat endpoint contract', () => {
     expect(response.status).toBe(429);
     expect(response.headers['retry-after']).toBeDefined();
     expect(models.groq).not.toHaveBeenCalled();
+  });
+});
+
+describe('customer order counts and history', () => {
+  it.each([
+    ['pesanan saya sekarang ada brp yang sedang berjalan', 'Ada 2 pesanan sedang berjalan'],
+    ['berapa pesanan yang sudah saya batalkan', 'Ada 3 pesanan dibatalkan'],
+    ['berapa pesanan yang sudah selesai', 'Ada 4 pesanan selesai'],
+  ])('reads current data for %s', async (question, expected) => {
+    models.orderCount.mockResolvedValue({ ongoing: 2, cancelled: 3, completed: 4, all: 10 });
+    const response = await request(app).post('/api/customer/chat')
+      .set('Authorization', `Bearer ${token(31)}`).send(input(question));
+    expect(JSON.stringify(response.body)).toContain(expected);
+    expect(models.orderCount).toHaveBeenCalledWith(31);
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('pages history using only the authenticated account', async () => {
+    models.orderHistory.mockResolvedValue([]);
+    const question = input('riwayat pesanan halaman 2');
+    const guest = await request(app).post('/api/customer/chat').send(question);
+    expect(JSON.stringify(guest.body)).toContain('Masuk ke akun');
+    expect(models.orderHistory).not.toHaveBeenCalled();
+    const customer = await request(app).post('/api/customer/chat')
+      .set('Authorization', `Bearer ${token(32)}`).send(question);
+    expect(JSON.stringify(customer.body)).toContain('Belum ada pesanan pada halaman ini');
+    expect(models.orderHistory).toHaveBeenCalledWith(32, 6, 5);
   });
 });

@@ -3,12 +3,20 @@ import { displayId } from '@/lib/display';
 import { rupiah } from '@/lib/resources';
 import { bookingStart, workTimeRange } from '@/lib/order-flow';
 import { StatusBadge } from '@/components/ui';
+import {
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+} from '../data/orderConstants';
 
 type BookingRecord = RecordData & {
   staff?: string | string[];
   address?: unknown;
   notes?: unknown;
   price?: unknown;
+  totalPrice?: unknown;
+  platformFee?: unknown;
+  promoCode?: unknown;
+  promoId?: unknown;
   date?: unknown;
   time?: unknown;
   service?: unknown;
@@ -25,6 +33,33 @@ function dateText(value: unknown) {
     dateStyle: 'medium',
     timeZone: 'Asia/Jakarta',
   }).format(parsed);
+}
+
+function promoCodeLabel(record: BookingRecord) {
+  const code =
+    typeof record.promoCode === 'string' ? record.promoCode.trim() : '';
+  if (code) return code;
+  const hasPromoId =
+    record.promoId !== undefined &&
+    record.promoId !== null &&
+    record.promoId !== '';
+  if (hasPromoId || (Number(record.discountAmount) || 0) > 0) {
+    return 'Kode lama tidak tersimpan';
+  }
+  return 'Tidak memakai promo';
+}
+
+function bookedAt(record: BookingRecord) {
+  const value = record.createdAt ?? record.created_at;
+  const timestamp = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(timestamp)) return 'Belum tercatat';
+  return (
+    new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Jakarta',
+    }).format(timestamp) + ' WIB'
+  );
 }
 
 /** Rincian pesanan/jadwal di dalam dialog maupun halaman detail. */
@@ -47,7 +82,8 @@ export function BookingPreview({
         ['Pelanggan', String(record.customer)],
         ['Layanan', String(record.service)],
         ['Tanggal', dateText(record.date)],
-        ['Jam booking', bookingStart(record as Order)],
+        ['Jadwal layanan', bookingStart(record as Order)],
+        ['Dipesan pada', bookedAt(record)],
         ...(record.status === 'Selesai'
           ? [
               [
@@ -61,7 +97,40 @@ export function BookingPreview({
           'Petugas',
           ((record as Order).staff ?? []).join(' & ') || 'Belum ditugaskan',
         ],
-        ['Total biaya', rupiah(Number(record.price))],
+        ['Harga layanan', rupiah(Number(record.servicePrice ?? record.price))],
+        ...(record.platformFee !== undefined && record.platformFee !== null
+          ? [
+              ['Biaya platform', rupiah(Number(record.platformFee))] as [
+                string,
+                string,
+              ],
+            ]
+          : []),
+        ['Kode promo', promoCodeLabel(record)],
+        [
+          'Potongan promo',
+          (Number(record.discountAmount) > 0 ? '−' : '') +
+            rupiah(Number(record.discountAmount) || 0),
+        ],
+        ['Total biaya', rupiah(Number(record.price ?? record.totalPrice))],
+        [
+          'Metode pembayaran',
+          PAYMENT_METHOD_LABELS[String(record.paymentMethod)] ??
+            'Belum tercatat',
+        ],
+        [
+          'Status pembayaran',
+          PAYMENT_STATUS_LABELS[String(record.paymentStatus)] ??
+            'Belum tercatat',
+        ],
+        ...(record.paidAt
+          ? [
+              ['Waktu pembayaran', dateTimeText(record.paidAt)] as [
+                string,
+                string,
+              ],
+            ]
+          : []),
       ];
 
   return (
@@ -108,5 +177,17 @@ export function BookingPreview({
         </>
       )}
     </>
+  );
+}
+
+function dateTimeText(value: unknown) {
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return 'Belum tercatat';
+  return (
+    new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Jakarta',
+    }).format(date) + ' WIB'
   );
 }

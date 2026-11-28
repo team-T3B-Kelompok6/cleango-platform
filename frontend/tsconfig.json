@@ -30,7 +30,11 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts",
+    ".next-reset-qa/types/**/*.ts",
+    ".next-reset-qa/dev/types/**/*.ts",
+    ".next-local3100/types/**/*.ts",
+    ".next-local3100/dev/types/**/*.ts"
   ],
   "exclude": ["node_modules", ".next-sync-qa"]
 }

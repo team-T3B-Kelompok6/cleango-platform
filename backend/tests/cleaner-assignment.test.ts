@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { intervalsOverlap, timeToMinutes } from '../src/model/cleaner-task.model.js';
+import { intervalsOverlap, timeToMinutes } from '../src/modules/cleaner-task/cleaner-task.model.js';
 import 'dotenv/config';
 
 describe('cleaner assignment overlap', () => {

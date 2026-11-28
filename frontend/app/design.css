@@ -64,6 +64,9 @@
   max-height: var(--date-popover-room, calc(100dvh - 15rem));
   overflow: hidden;
 }
+.date-popover[data-open='false'] {
+  display: none;
+}
 .date-popover[data-placement='above'] {
   top: auto;
   bottom: calc(100% + var(--space-12));

@@ -4,13 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ pool: { query: vi.fn(), execute: vi.fn() } }));
 vi.mock('../src/lib/db.js', () => db);
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  const database = drizzle({
+    client: db.pool as unknown as import('mysql2/promise').Pool,
+  });
+  return { database, db: database };
+});
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
 import { createApp } from '../src/app.js';
-import { hashToken, type TaskRow } from '../src/model/cleaner-task.model.js';
+import {
+  hashToken,
+  type TaskRow,
+} from '../src/modules/cleaner-task/cleaner-task.model.js';
 
 const app = createApp();
 const now = Date.parse('2026-11-13T02:00:00Z');
@@ -63,22 +73,72 @@ beforeEach(() => {
   };
   db.pool.query
     .mockReset()
-    .mockImplementation(async (sql: string, values: unknown[]) => {
-      if (sql.includes('FROM cleaner_task_photos')) return [[], []];
-      expect(sql).toContain(
-        'LEFT JOIN cleaner_task_stages bs ON bs.assignment_id = ca.id',
-      );
-      if (sql.includes('WHERE ca.link_token_hash = ?')) {
-        return [values[0] === hashToken(taskToken) ? [{ ...row }] : [], []];
-      }
-      expect(sql).toContain('WHERE b.customer_id = ? AND b.id = ?');
-      return [
-        values[0] === row.customerId && values[1] === row.bookingId
-          ? [{ ...row }]
-          : [],
-        [],
-      ];
-    });
+    .mockImplementation(
+      async (
+        query: string | { sql: string; rowsAsArray?: boolean },
+        values: unknown[],
+      ) => {
+        const sql = typeof query === 'string' ? query : query.sql;
+        if (sql.includes('FROM cleaner_task_photos')) return [[], []];
+        expect(query).toMatchObject({ rowsAsArray: true });
+        expect(sql).toContain(
+          'left join `cleaner_task_stages` on `cleaner_task_stages`.`assignment_id` = `cleaner_assignments`.`id`',
+        );
+        const date = (value: Date | null) =>
+          value?.toISOString().replace('T', ' ').replace('Z', '') ?? null;
+        // Urutan proyeksi taskSelection; bukan urutan properti fixture.
+        const selected = [
+          row.assignmentId,
+          row.bookingId,
+          row.customerId,
+          row.cleanerId,
+          row.linkStatus,
+          date(row.linkExpiresAt),
+          row.linkTokenEnc,
+          row.departedAt?.getTime() ?? null,
+          row.arrivedAt?.getTime() ?? null,
+          row.startedAt,
+          row.completedAt?.getTime() ?? null,
+          row.updatedAt?.getTime() ?? null,
+          row.orderStatus,
+          row.customerName,
+          row.customerPhone,
+          row.address,
+          row.serviceName,
+          row.serviceDurationMinutes,
+          row.staffName,
+          row.orderDate,
+          row.orderTime,
+          row.notes,
+          date(row.locationSharingStartedAt),
+          row.latitude === null ? null : String(row.latitude),
+          row.longitude === null ? null : String(row.longitude),
+          row.locationUpdatedAt,
+          row.destinationLatitude === null
+            ? null
+            : String(row.destinationLatitude),
+          row.destinationLongitude === null
+            ? null
+            : String(row.destinationLongitude),
+          row.summary,
+          row.reportChecked,
+        ];
+        if (sql.includes('where `cleaner_assignments`.`link_token_hash` = ?')) {
+          expect(values).toEqual([hashToken(taskToken), 1]);
+          return [values[0] === hashToken(taskToken) ? [selected] : [], []];
+        }
+        expect(sql).toContain(
+          'where (`bookings`.`customer_id` = ? and `bookings`.`id` = ?)',
+        );
+        expect(values).toEqual([expect.any(Number), 9, 1]);
+        return [
+          values[0] === row.customerId && values[1] === row.bookingId
+            ? [selected]
+            : [],
+          [],
+        ];
+      },
+    );
   db.pool.execute
     .mockReset()
     .mockImplementation(async (sql: string, values: unknown[]) => {
@@ -220,7 +280,7 @@ describe('durable assignment location sync through existing routes', () => {
       db.pool.execute.mockClear();
       expect((await share(`gps-${status}-key`)).status).toBe(409);
       expect(db.pool.execute).toHaveBeenCalledOnce();
-      expect(db.pool.execute.mock.calls[0][0]).toContain(
+      expect(db.pool.execute.mock.calls[0]?.[0]).toContain(
         'INSERT IGNORE INTO cleaner_event_keys',
       );
     }
@@ -307,7 +367,23 @@ describe('durable assignment location sync through existing routes', () => {
     failSave = true;
     expect((await share()).status).toBe(500);
     expect(row.locationUpdatedAt).toBeNull();
-    expect((await track()).status).toBe(409);
+    const response = await track();
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      orderId: '9',
+      cleaner: null,
+      locationUpdatedAt: null,
+      routeStatus: 'waiting',
+      path: [],
+      source: null,
+      distanceMeters: null,
+      baselineEtaSeconds: null,
+      etaSeconds: null,
+      etaMinutes: null,
+      estimatedArrivalAt: null,
+      modelVersion: null,
+    });
+    expect(response.body.data.cleaner).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

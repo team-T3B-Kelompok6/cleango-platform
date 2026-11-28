@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { rupiah } from '@/lib/resources';
-import { displayId } from '@/lib/display';
 import { orderTimeText, needsAssignment } from '@/lib/order-flow';
 import { staffPhotoSource } from '@/lib/staff-photo';
 import { isDemoId } from '@/lib/cleaner/demo-store';
@@ -18,11 +17,13 @@ export function OrderRow({
   staff,
   path,
   edit,
+  displayNumber,
 }: {
   order: Order;
   staff: Staff[];
   path: string;
   edit: (record: RecordData, label?: string) => ReactNode;
+  displayNumber: number;
 }) {
   return (
     <article
@@ -39,7 +40,7 @@ export function OrderRow({
           href={path + '/' + encodeURIComponent(order.id)}
           scroll={false}
         >
-          #{displayId(order.id)}
+          #{displayNumber}
         </Link>
         <StatusBadge status={order.status} />
         <span className="ml-auto inline-flex items-center gap-3 text-xs text-ink-meta">
@@ -53,39 +54,53 @@ export function OrderRow({
       <div className="grid grid-cols-2 divide-x divide-line-faint rounded-[7px] border border-line-faint px-9 py-8 text-base text-ink-meta max-sm:grid-cols-1 max-sm:divide-x-0 max-sm:divide-y max-sm:gap-8">
         <span className="flex min-w-0 items-start gap-6 pr-10 max-sm:pr-0">
           <UiIcon name="pin" className="mt-2 size-[13px] shrink-0" />
-          {order.address}
+          <span className="min-w-0 break-words">{order.address}</span>
         </span>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-8 pl-10 max-sm:pl-0">
-          <span className="min-w-0">{order.service}</span>
-          <strong className="text-base font-bold whitespace-nowrap text-success">
-            {rupiah(order.price)}
-          </strong>
+        <div className="flex min-w-0 flex-col justify-center gap-4 pl-10 max-sm:pl-0">
+          <span className="min-w-0 truncate">{order.service}</span>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-2">
+            {(order.discountAmount ?? 0) > 0 && (
+              <s className="text-base text-ink-muted">
+                {rupiah(order.price + (order.discountAmount ?? 0))}
+              </s>
+            )}
+            <strong className="text-base font-bold text-success">
+              {rupiah(order.price)}
+            </strong>
+            {(order.discountAmount ?? 0) > 0 && (
+              <span className="text-[10px] uppercase tracking-wider text-accent font-bold">
+                Hemat {rupiah(order.discountAmount ?? 0)}
+              </span>
+            )}
+          </div>
         </div>
       </div>
       <div className="mt-auto flex flex-wrap items-center justify-between gap-12 pt-13">
-        <p className="text-base text-ink-muted">
-          {ORDER_COPY.staffPrefix}{' '}
+        <div className="flex items-center gap-2 text-sm text-ink-muted">
+          <span>{ORDER_COPY.staffPrefix}</span>
           {order.staff.length ? (
-            order.staff.map((name) => (
-              <span key={name} className="inline-flex items-center gap-6">
-                <StaffAvatar
-                  name={name}
-                  src={staffPhotoSource(
-                    staff.find(
-                      (person) =>
-                        person.name === name &&
-                        isDemoId(person.id) === isDemoId(order.id),
-                    )?.photoUrl,
-                  )}
-                  size="sm"
-                />
-                <span className="font-semibold">{name}</span>
-              </span>
-            ))
+            <div className="flex items-center gap-3">
+              {order.staff.map((name) => (
+                <div key={name} className="flex items-center gap-2">
+                  <StaffAvatar
+                    name={name}
+                    src={staffPhotoSource(
+                      staff.find(
+                        (person) =>
+                          person.name === name &&
+                          isDemoId(person.id) === isDemoId(order.id),
+                      )?.photoUrl,
+                    )}
+                    size="sm"
+                  />
+                  <span className="text-sm font-medium text-ink">{name}</span>
+                </div>
+              ))}
+            </div>
           ) : (
             <span>{ORDER_COPY.unassigned}</span>
           )}
-        </p>
+        </div>
         <OrderActions order={order} edit={edit} />
       </div>
     </article>

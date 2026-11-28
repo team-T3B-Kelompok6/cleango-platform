@@ -40,7 +40,8 @@ export function ActionFooter({
               : 'Berangkat Sekarang'}
           </Button>
           <small className="text-center text-xs leading-[1.6] text-ink-muted">
-            Klik saat mulai perjalanan menuju lokasi pelanggan.
+            Keberangkatan mencatat waktu dan meminta izin berbagi GPS selama
+            perjalanan.
           </small>
         </>
       ) : !completed ? (

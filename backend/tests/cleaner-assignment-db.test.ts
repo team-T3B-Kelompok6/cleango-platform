@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
@@ -10,6 +11,7 @@ const hash = () => randomBytes(32).toString('hex');
 
 suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
   let db: mysql.Connection;
+  let qaVerified = false;
   let userId = 0;
   let adminId = 0;
   let serviceId = 0;
@@ -19,24 +21,20 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
   const bookings: number[] = [];
 
   beforeAll(async () => {
-    db = await mysql.createConnection({
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: 'cleango',
-    });
+    db = await mysql.createConnection(readQaConfig());
+    await assertQaInstance(db);
+    qaVerified = true;
+    const [seedAdmins] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
+    );
+    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
+    adminId = Number(seedAdmins[0]!.id);
     const stamp = Date.now();
     const [u] = await db.execute<ResultSetHeader>(
       `INSERT INTO users (name, email, password_hash, role) VALUES ('uji-assign', ?, 'x', 'customer')`,
       [`uji-assign-${stamp}@test.local`],
     );
     userId = Number(u.insertId);
-    const [ad] = await db.execute<ResultSetHeader>(
-      `INSERT INTO users (name, email, password_hash, role) VALUES ('uji-assign-admin', ?, 'x', 'admin')`,
-      [`uji-assign-admin-${stamp}@test.local`],
-    );
-    adminId = Number(ad.insertId);
     const [a] = await db.execute<ResultSetHeader>(
       `INSERT INTO addresses (user_id, label, recipient_name, recipient_phone, street_address, is_primary)
        VALUES (?, 'Uji', 'Uji', '081200000000', 'Jl. Uji 1', TRUE)`,
@@ -58,6 +56,12 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
       if (label === 'A') cleanerA = Number(c.insertId);
       else cleanerB = Number(c.insertId);
     }
+    await db.execute(
+      `INSERT INTO staff_shifts (cleaner_id, schedule_date, start_time, end_time, status)
+       VALUES (?, '2026-12-10', '08:00:00', '10:00:00', 'Terjadwal'),
+              (?, '2026-12-10', '08:00:00', '10:00:00', 'Terjadwal')`,
+      [cleanerA, cleanerB],
+    );
     for (const [time, code] of [
       ['09:00:00', `UA${stamp}1`],
       ['09:30:00', `UA${stamp}2`],
@@ -74,24 +78,25 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
   });
 
   afterAll(async () => {
-    if (db && bookings.length) {
+    try {
+    if (qaVerified && bookings.length) {
       await db.query('DELETE FROM booking_status_history WHERE booking_id IN (?)', [bookings]);
       await db.query('DELETE FROM cleaner_assignments WHERE booking_id IN (?)', [bookings]);
       await db.query('DELETE FROM bookings WHERE id IN (?)', [bookings]);
       await db.query('DELETE FROM cleaners WHERE id IN (?)', [[cleanerA, cleanerB]]);
       await db.execute('DELETE FROM services WHERE id = ?', [serviceId]);
       await db.execute('DELETE FROM addresses WHERE user_id = ?', [userId]);
-      await db.query('DELETE FROM users WHERE id IN (?)', [[userId, adminId]]);
-      await db.end();
+      if (userId) await db.execute("DELETE FROM users WHERE id = ? AND role = 'customer'", [userId]);
     }
+    } finally { if (db) await db.end(); }
   });
 
   it('rejects an overlapping job for the same cleaner', async () => {
     const { assignCleaner, AssignmentConflictError } = await import(
-      '../src/model/cleaner-task.model.js'
+      '../src/modules/cleaner-task/cleaner-task.model.js'
     );
     await assignCleaner({
-      bookingId: bookings[0],
+      bookingId: bookings[0]!,
       cleanerId: cleanerA,
       adminId,
       token: hash(),
@@ -99,7 +104,7 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
     });
     await expect(
       assignCleaner({
-        bookingId: bookings[1],
+        bookingId: bookings[1]!,
         cleanerId: cleanerA,
         adminId,
         token: hash(),
@@ -109,9 +114,9 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
   });
 
   it('accepts the same slot for a different cleaner', async () => {
-    const { assignCleaner } = await import('../src/model/cleaner-task.model.js');
+    const { assignCleaner } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     await assignCleaner({
-      bookingId: bookings[1],
+      bookingId: bookings[1]!,
       cleanerId: cleanerB,
       adminId,
       token: hash(),
@@ -125,13 +130,13 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
   });
 
   it('allows a replacement after the old link was revoked', async () => {
-    const { assignCleaner } = await import('../src/model/cleaner-task.model.js');
+    const { assignCleaner } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     await db.execute(
       `UPDATE cleaner_assignments SET link_status = 'revoked' WHERE booking_id = ?`,
-      [bookings[0]],
+      [bookings[0]!],
     );
     await assignCleaner({
-      bookingId: bookings[0],
+      bookingId: bookings[0]!,
       cleanerId: cleanerA,
       adminId,
       token: hash(),
@@ -145,7 +150,7 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
     expect(rows[0]?.s).toBe('active');
   });
   it('keeps the task path available to the admin monitor', async () => {
-    const { ensureLinkPath } = await import('../src/model/cleaner-task.model.js');
+    const { ensureLinkPath } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     const [rows] = await db.query<RowDataPacket[]>(
       'SELECT id, link_token_enc AS enc FROM cleaner_assignments WHERE booking_id = ?',
       [bookings[1]],
@@ -163,7 +168,7 @@ suite('cleaner assignment conflicts (RUN_DB_TESTS=1)', () => {
       [bookings[1]],
     );
     const assignmentId = Number(rows[0]?.id);
-    const { claimEventKey } = await import('../src/model/cleaner-task.model.js');
+    const { claimEventKey } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     expect(await claimEventKey(assignmentId, 'event-key-123', 'depart')).toBe(true);
     expect(await claimEventKey(assignmentId, 'event-key-123', 'depart')).toBe(false);
   });

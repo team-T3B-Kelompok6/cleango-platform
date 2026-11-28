@@ -23,6 +23,22 @@ export interface AppEnv {
   MIDTRANS_CLIENT_KEY: string;
   MIDTRANS_IS_PRODUCTION: boolean;
   MIDTRANS_NOTIFICATION_URL?: string | undefined;
+  BREVO_API_KEY: string;
+  BREVO_FROM_EMAIL: string;
+  BREVO_FROM_NAME: string;
+  RESEND_API_KEY: string;
+  RESEND_FROM_EMAIL: string;
+  RESEND_FROM_NAME: string;
+  INFOBIP_BASE_URL: string;
+  INFOBIP_API_KEY: string;
+  INFOBIP_WHATSAPP_SENDER: string;
+  INFOBIP_OTP_TEMPLATE_NAME: string;
+  INFOBIP_OTP_TEMPLATE_LANGUAGE: string;
+  OTP_DEV_MODE: boolean;
+  OTP_TTL_SECONDS: number;
+  OTP_MAX_ATTEMPTS: number;
+  OTP_RESEND_SECONDS: number;
+  OTP_SECRET: string;
 }
 
 let cachedEnv: AppEnv | undefined;
@@ -68,6 +84,14 @@ export function getEnv(): AppEnv {
   if (!['true', 'false'].includes(midtransProduction)) {
     throw new Error('MIDTRANS_IS_PRODUCTION harus true atau false');
   }
+  const otpTtl = Number(process.env.OTP_TTL_SECONDS ?? 600);
+  const otpMaxAttempts = Number(process.env.OTP_MAX_ATTEMPTS ?? 5);
+  const otpResend = Number(process.env.OTP_RESEND_SECONDS ?? 60);
+  if (!Number.isInteger(otpTtl) || otpTtl <= 0) throw new Error('OTP_TTL_SECONDS tidak valid');
+  if (!Number.isInteger(otpMaxAttempts) || otpMaxAttempts <= 0)
+    throw new Error('OTP_MAX_ATTEMPTS tidak valid');
+  if (!Number.isInteger(otpResend) || otpResend < 0)
+    throw new Error('OTP_RESEND_SECONDS tidak valid');
 
   cachedEnv = {
     NODE_ENV: nodeEnv as AppEnv['NODE_ENV'],
@@ -91,6 +115,25 @@ export function getEnv(): AppEnv {
     MIDTRANS_CLIENT_KEY: process.env.MIDTRANS_CLIENT_KEY?.trim() ?? '',
     MIDTRANS_IS_PRODUCTION: midtransProduction === 'true',
     MIDTRANS_NOTIFICATION_URL: httpsReturnUrl('MIDTRANS_NOTIFICATION_URL'),
+    BREVO_API_KEY: process.env.BREVO_API_KEY?.trim() ?? '',
+    BREVO_FROM_EMAIL: process.env.BREVO_FROM_EMAIL?.trim() ?? '',
+    BREVO_FROM_NAME: process.env.BREVO_FROM_NAME?.trim() || 'CleanGo',
+    RESEND_API_KEY: process.env.RESEND_API_KEY?.trim() ?? '',
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL?.trim() ?? '',
+    RESEND_FROM_NAME: process.env.RESEND_FROM_NAME?.trim() || 'CleanGo',
+    INFOBIP_BASE_URL: process.env.INFOBIP_BASE_URL?.trim() ?? '',
+    INFOBIP_API_KEY: process.env.INFOBIP_API_KEY?.trim() ?? '',
+    INFOBIP_WHATSAPP_SENDER: process.env.INFOBIP_WHATSAPP_SENDER?.trim() ?? '',
+    INFOBIP_OTP_TEMPLATE_NAME: process.env.INFOBIP_OTP_TEMPLATE_NAME?.trim() ?? 'authentication',
+    INFOBIP_OTP_TEMPLATE_LANGUAGE: process.env.INFOBIP_OTP_TEMPLATE_LANGUAGE?.trim() ?? 'en',
+    OTP_DEV_MODE: process.env.OTP_DEV_MODE === 'true',
+    OTP_TTL_SECONDS: otpTtl,
+    OTP_MAX_ATTEMPTS: otpMaxAttempts,
+    OTP_RESEND_SECONDS: otpResend,
+    OTP_SECRET:
+      process.env.OTP_SECRET?.trim() ||
+      process.env.JWT_SECRET?.trim() ||
+      'cleango-development-only',
     GROQ_MODEL: process.env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b',
     GROQ_FALLBACK_MODELS: (
       process.env.GROQ_FALLBACK_MODELS ?? 'openai/gpt-oss-120b,qwen/qwen3.8-27b'

@@ -1,10 +1,4 @@
-import {
-  scheduleShifts,
-  shiftEndOf,
-  shiftOf,
-  startSlotOf,
-  resources,
-} from '@/lib/resources';
+import { scheduleShifts, shiftOf, resources } from '@/lib/resources';
 import type { RecordData, Schedule, Staff } from '@/types';
 
 /** Urutan shift yang ditampilkan di papan jadwal. */
@@ -64,17 +58,47 @@ export function groupSchedulesByShift(
   });
 }
 
-/** Slot mulai/selesai bawaan untuk sebuah jam shift. */
-function shiftSlotDefaults(time: string) {
-  return {
-    start: startSlotOf(time),
-    end: shiftEndOf(time) ?? '12:00',
-  };
-}
+/** Dua kartu jadwal per shift pada satu halaman. */
+const SCHEDULE_PAGE_SIZE = 2;
 
-/** Gabungkan jam mulai dan selesai menjadi teks shift. */
-export function composeShiftTime(start: string, end: string) {
-  return start.replace(':', '.') + '–' + end.replace(':', '.') + ' WIB';
+/**
+ * Potong jadwal dua kartu per shift per halaman.
+ * Halaman mengikuti shift terpanjang; from/to melacak posisi gabungan.
+ */
+export function paginateSchedules<T extends RecordData>(
+  records: T[],
+  requestedPage = 1,
+) {
+  const groups = new Map<string, T[]>();
+  for (const record of records) {
+    const shift = shiftOf(String(record.time));
+    const group = groups.get(shift);
+    if (group) group.push(record);
+    else groups.set(shift, [record]);
+  }
+  const pageCount = Math.max(
+    1,
+    ...[...groups.values()].map((group) =>
+      Math.ceil(group.length / SCHEDULE_PAGE_SIZE),
+    ),
+  );
+  const page = Math.min(Math.max(1, requestedPage), pageCount);
+  const start = (page - 1) * SCHEDULE_PAGE_SIZE;
+  const shown = [...groups.values()].flatMap((group) =>
+    group.slice(start, start + SCHEDULE_PAGE_SIZE),
+  );
+  const shownBefore = [...groups.values()].reduce(
+    (count, group) => count + Math.min(start, group.length),
+    0,
+  );
+  return {
+    page,
+    pageCount,
+    shown,
+    from: records.length ? shownBefore + 1 : 0,
+    to: shownBefore + shown.length,
+    total: records.length,
+  };
 }
 
 /** Nilai awal form tambah/ubah jadwal. */
@@ -88,17 +112,15 @@ export function scheduleFormValues({
   today?: string;
 }): Record<string, string> {
   const time = schedule?.time ?? scheduleShifts[0].time;
-  const slots = shiftSlotDefaults(time);
   return {
     date: schedule?.date ?? today,
     time,
-    start: slots.start,
-    end: slots.end,
     staff:
       schedule?.staff ??
       staff.find((person) => ['Tersedia', 'Bertugas'].includes(person.status))
         ?.name ??
       '',
+    isDaily: schedule?.isDaily ? 'true' : 'false',
     status: schedule?.status ?? 'Terjadwal',
   };
 }

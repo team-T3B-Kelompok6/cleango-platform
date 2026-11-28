@@ -61,15 +61,16 @@ export async function savePromo(
         },
         values,
       };
+    const activeUsageCount = existing?.activeUsageCount ?? existing?.usedCount;
     if (
       data.usageLimit !== null &&
-      existing?.usedCount != null &&
-      data.usageLimit < existing.usedCount
+      activeUsageCount != null &&
+      data.usageLimit < activeUsageCount
     )
       return {
         errors: {
           usageLimit:
-            'Batas pemakaian tidak boleh lebih kecil dari jumlah yang sudah dipakai.',
+            'Batas pemakaian tidak boleh lebih kecil dari pemakaian aktif saat ini.',
         },
         values,
       };

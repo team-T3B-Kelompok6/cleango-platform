@@ -34,8 +34,9 @@ export function useAdminLiveSync() {
         const result = await response.json();
         const next =
           result.data?.revision || JSON.stringify(result.data?.items);
-        if (next && next !== previous) router.refresh();
-        if (next) previous = next;
+        // Poll pertama hanya menetapkan baseline, bukan memicu refresh.
+        if (previous && next && next !== previous) router.refresh();
+        previous = next;
       } catch {
         // Pertahankan data terakhir saat koneksi sementara gagal.
       } finally {

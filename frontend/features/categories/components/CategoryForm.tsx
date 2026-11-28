@@ -34,7 +34,9 @@ export function CategoryForm({
   onBusy?: (busy: boolean) => void;
 }) {
   const [state, action, pending] = useActionState(
-    category ? updateCategory : addCategory.bind(null, resource),
+    category
+      ? updateCategory.bind(null, resource)
+      : addCategory.bind(null, resource),
     {},
   );
   const id = useId();
@@ -74,6 +76,7 @@ export function CategoryForm({
     return (
       <CategoryDeleteForm
         category={category}
+        resource={resource}
         onCancel={() => form.setDeleting(false)}
         onBusy={onBusy}
       />
@@ -134,7 +137,7 @@ export function CategoryForm({
         <p className={helpClass}>
           {categoryFormHelp({
             serviceCount: category?.serviceCount ?? 0,
-            resource: resource === 'services' ? 'services' : 'faq',
+            resource,
             editing: !!category,
           })}
         </p>

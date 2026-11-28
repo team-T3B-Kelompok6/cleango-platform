@@ -1,14 +1,32 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import mysql from 'mysql2/promise';
-import type { ResultSetHeader } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
+
+const connection = vi.hoisted(() => ({ value: null as mysql.Connection | null }));
+
+vi.mock('../src/lib/db.js', () => ({
+  pool: {
+    execute: (sql: string, values?: Parameters<mysql.Connection['execute']>[1]) => connection.value!.execute(sql, values),
+    query: (sql: string, values?: unknown[]) => connection.value!.query(sql, values),
+  },
+}));
+
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  if (!connection.value) throw new Error('Koneksi fixture QA belum siap');
+  const database = drizzle(connection.value);
+  return { database, db: database };
+});
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
 
 suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
   let db: mysql.Connection;
+  let qaVerified = false;
   let customer = 0;
   let admin = 0;
   let cleaner = 0;
@@ -17,24 +35,27 @@ suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
   const bookings: number[] = [];
 
   beforeAll(async () => {
-    db = await mysql.createConnection({
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: 'cleango',
-    });
+    db = await mysql.createConnection({ ...readQaConfig(), decimalNumbers: true, timezone: 'Z' });
+    await assertQaInstance(db);
+    qaVerified = true;
+    connection.value = db;
+    const [seedAdmins] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
+    );
+    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
+    admin = Number(seedAdmins[0]!.id);
+    await db.query("SET SESSION time_zone = '+00:00'");
+    await db.query("SET SESSION timestamp = UNIX_TIMESTAMP('2026-06-15 12:00:00')");
+    const [nowRow] = await db.query<RowDataPacket[]>(
+      "SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS frozenNow",
+    );
+    expect(nowRow[0]?.frozenNow).toBe('2026-06-15 12:00:00');
     const stamp = Date.now();
     const [u] = await db.execute<ResultSetHeader>(
       `INSERT INTO users (name, email, password_hash, role) VALUES ('uji-report', ?, 'x', 'customer')`,
       [`uji-report-${stamp}@test.local`],
     );
     customer = Number(u.insertId);
-    const [a] = await db.execute<ResultSetHeader>(
-      `INSERT INTO users (name, email, password_hash, role) VALUES ('uji-report-admin', ?, 'x', 'admin')`,
-      [`uji-report-admin-${stamp}@test.local`],
-    );
-    admin = Number(a.insertId);
     const [c] = await db.execute<ResultSetHeader>(
       `INSERT INTO cleaners (name, phone, area, status, average_rating, is_active)
        VALUES (?, ?, 'Uji', 'available', 0, TRUE)`,
@@ -126,7 +147,8 @@ suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
   });
 
   afterAll(async () => {
-    if (db && bookings.length) {
+    try {
+    if (qaVerified && bookings.length) {
       await db.query('DELETE FROM booking_risk_alerts WHERE booking_id IN (?)', [bookings]);
       await db.query('DELETE FROM notifications WHERE booking_id IN (?)', [bookings]);
       await db.query('DELETE FROM reviews WHERE booking_id IN (?)', [bookings]);
@@ -137,13 +159,13 @@ suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
       await db.execute('DELETE FROM cleaners WHERE id = ?', [cleaner]);
       await db.execute('DELETE FROM services WHERE id = ?', [serviceId]);
       await db.execute('DELETE FROM addresses WHERE user_id = ?', [customer]);
-      await db.query('DELETE FROM users WHERE id IN (?)', [[customer, admin]]);
-      await db.end();
+      if (customer) await db.execute("DELETE FROM users WHERE id = ? AND role = 'customer'", [customer]);
     }
+    } finally { if (db) await db.end(); }
   });
 
   it('summarises revenue from settled payments only', async () => {
-    const { getReportSummary } = await import('../src/model/report.model.js');
+    const { getReportSummary } = await import('../src/modules/report/report.model.js');
     const summary = await getReportSummary('2026-01-01', '2026-01-31');
     expect(summary.revenue).toBe(105000);
     expect(summary.paidOrders).toBe(1);
@@ -153,7 +175,7 @@ suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
   });
 
   it('raises late, inactive-location and no-show alerts once', async () => {
-    const { detectRiskAlerts, listRiskAlerts } = await import('../src/model/report.model.js');
+    const { detectRiskAlerts, listRiskAlerts } = await import('../src/modules/report/report.model.js');
     await detectRiskAlerts();
     await detectRiskAlerts();
     const alerts = (await listRiskAlerts()).filter((alert) =>
@@ -165,7 +187,7 @@ suite('operational report and risk alerts (RUN_DB_TESTS=1)', () => {
   });
 
   it('lets an admin acknowledge then resolve an alert', async () => {
-    const { listRiskAlerts, updateAlertStatus } = await import('../src/model/report.model.js');
+    const { listRiskAlerts, updateAlertStatus } = await import('../src/modules/report/report.model.js');
     const alert = (await listRiskAlerts('open')).find(
       (item) => Number(item.bookingId) === bookings[3],
     );

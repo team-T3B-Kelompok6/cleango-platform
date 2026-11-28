@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import type { Category } from '@/types';
 import { buttonVariants } from '@/components/ui';
 import { DialogTrigger } from '@/components/ui/DialogTrigger';
-import { CategoryForm } from './CategoryForm';
 import { CategoryPicker } from './CategoryPicker';
 import { managerActionsClass, managerBarClass } from '../data/categoryStyles';
 import type { ManagedCategory } from '../data/categoryTypes';
@@ -27,30 +26,16 @@ export function CategoryManager({
       </span>
       <div className={managerActionsClass}>
         {children}
-        {resource === 'services' && (
-          <DialogTrigger
-            label="Kelola kategori"
-            title="Kelola Kategori Layanan"
-            icon="edit"
-            dialogWidth={480}
-            className={buttonVariants({ variant: 'ghost', className: 'gap-8' })}
-          >
-            <CategoryPicker categories={categories} />
-          </DialogTrigger>
-        )}
         <DialogTrigger
-          label="Tambah kategori"
+          label="Kelola kategori"
           title={
-            'Tambah Kategori ' + (resource === 'services' ? 'Layanan' : 'FAQ')
+            'Kelola Kategori ' + (resource === 'services' ? 'Layanan' : 'FAQ')
           }
-          icon="plus"
+          icon="edit"
           dialogWidth={480}
-          className={buttonVariants({
-            variant: 'ghost',
-            className: 'gap-8 text-accent',
-          })}
+          className={buttonVariants({ variant: 'ghost', className: 'gap-8' })}
         >
-          <CategoryForm resource={resource} />
+          <CategoryPicker categories={categories} resource={resource} />
         </DialogTrigger>
       </div>
     </div>

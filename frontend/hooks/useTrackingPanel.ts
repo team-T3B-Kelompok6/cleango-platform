@@ -47,14 +47,18 @@ export function useTrackingPanel({
   const linkField = useRef<HTMLInputElement>(null);
   const requestBusy = useRef(false);
   const signature = useRef('');
+  const loadInFlight = useRef(false);
 
   const load = useCallback(async () => {
+    if (loadInFlight.current) return;
+    loadInFlight.current = true;
     try {
       const nextBoard = await fetchTaskBoard();
       setBoard(nextBoard);
       setError('');
       const next = nextBoard.revision || JSON.stringify(nextBoard.items);
-      if (signature.current !== next) router.refresh();
+      // Load pertama menetapkan signature; refresh hanya saat revisi berubah.
+      if (signature.current && signature.current !== next) router.refresh();
       signature.current = next;
     } catch (error) {
       setError(
@@ -62,6 +66,8 @@ export function useTrackingPanel({
           ? error.message
           : 'Data tugas belum dapat dimuat.',
       );
+    } finally {
+      loadInFlight.current = false;
     }
   }, [router]);
 

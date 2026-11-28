@@ -22,6 +22,10 @@ function load(filename) {
       return {
         cookies: async () => ({
           get: () => (session ? { value: session } : undefined),
+          has: () => Boolean(session),
+          delete: () => {
+            session = '';
+          },
         }),
       };
     if (id === 'next/navigation')
@@ -415,6 +419,31 @@ await check(
     assert.equal(audit.auditIssue(501), 'unavailable');
     assert.equal(audit.auditIssue(403), 'error');
     assert.equal(audit.auditIssue(500), 'error');
+  },
+);
+await check(
+  'Logout records its audit event before clearing the web session',
+  async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.ADMIN_DEMO_ENABLED = 'true';
+    session = (
+      await request('/auth/login', 'POST', {
+        username: 'admin',
+        password: 'admin',
+      })
+    ).accessToken;
+    const token = session;
+    const { logoutAction } = load(path.join(root, 'lib/api/logoutAction.ts'));
+    await assert.rejects(logoutAction(), { redirect: '/login' });
+    assert.equal(session, '');
+    const page = await request(
+      '/audit-logs?action=logout',
+      'GET',
+      undefined,
+      token,
+    );
+    assert.equal(page.data[0]?.action, 'logout');
+    assert.equal(page.data[0]?.summary, 'Keluar dari portal admin');
   },
 );
 console.log(checks.length + ' audit groups passed.');

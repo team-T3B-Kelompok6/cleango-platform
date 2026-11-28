@@ -21,6 +21,7 @@ export function CleanGoLogo({
         alt="Logo CleanGo"
         width={362}
         height={417}
+        loading="eager"
         unoptimized
         className="absolute top-[-29.434%] left-[-21.132%] h-auto w-[136.604%] max-w-none"
       />

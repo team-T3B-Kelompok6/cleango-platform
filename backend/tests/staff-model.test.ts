@@ -1,6 +1,58 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const db = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn() }));
-vi.mock('../src/lib/db.js', () => ({ pool: db }));
+
+// Transport sintetis: SQL dibentuk Drizzle mysql2 sungguhan di atas pool palsu.
+// SELECT menghasilkan baris dua dimensi (rowsAsArray) sesuai urutan kolom select.
+const harness = vi.hoisted(() => {
+  const statements: Array<{ sql: string; params: unknown[] }> = [];
+  const state = {
+    statements,
+    insertId: 7,
+    affectedRows: 1,
+    rows: [] as unknown[][],
+  };
+
+  function sqlOf(query: { sql: string } | string): string {
+    return typeof query === 'string' ? query : query.sql;
+  }
+
+  function respond(sql: string, params: unknown[]): [unknown, unknown] {
+    statements.push({ sql, params });
+    if (/^insert/i.test(sql)) {
+      return [{ insertId: state.insertId, affectedRows: 1 }, undefined];
+    }
+    if (/^(update|delete)/i.test(sql)) {
+      return [{ affectedRows: state.affectedRows }, undefined];
+    }
+    if (/^select/i.test(sql)) return [state.rows, undefined];
+    return [{}, undefined];
+  }
+
+  const connection = {
+    query: async (query: { sql: string } | string, params: unknown[] = []) =>
+      respond(sqlOf(query), params),
+    execute: async (sql: string, params: unknown[] = []) =>
+      respond(sql, params),
+    release() {},
+    end() {},
+  };
+
+  const pool = {
+    getConnection: async () => connection,
+    query: async (query: { sql: string } | string, params: unknown[] = []) =>
+      respond(sqlOf(query), params),
+    execute: async (sql: string, params: unknown[] = []) =>
+      respond(sql, params),
+    end() {},
+  };
+
+  return { state, pool };
+});
+
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  const database = drizzle(harness.pool as never);
+  return { database, db: database, closeDatabase: async () => undefined };
+});
 
 import {
   findStaff,
@@ -8,132 +60,148 @@ import {
   listStaff,
   updateStaffById,
   type StaffInput,
-} from '../src/model/staff.model.js';
+} from '../src/modules/staff/staff.model.js';
 
-interface StaffRow {
-  id: number;
-  name: string;
-  phone: string;
-  area: string;
-  photoUrl: string | null;
-  trainerId: number | null;
-  trainerName: string | null;
-  trainerSkills: string | null;
-  skills: string | null;
-  databaseStatus: 'available' | 'busy' | 'offline';
-  active: number;
-  rating: number;
+// Urutan baris mengikuti proyeksi repository staffSelect:
+// id, name, phone, area, photoUrl, trainerId, trainerName, trainerSkills,
+// skills, databaseStatus, active, completedBookings.
+const STAFF_SELECT_ORDER = [
+  'id',
+  'name',
+  'phone',
+  'area',
+  'photoUrl',
+  'trainerId',
+  'trainerName',
+  'trainerSkills',
+  'skills',
+  'databaseStatus',
+  'active',
+  'completedBookings',
+] as const;
+
+const DEFAULT_STAFF_ROW: readonly unknown[] = [
+  1,
+  'Sari',
+  '08123',
+  'Pasar Baru',
+  null,
+  null,
+  null,
+  null,
+  null,
+  'available',
+  1,
+  0,
+];
+
+function staffRow(overrides: Record<number, unknown> = {}): unknown[] {
+  const row = [...DEFAULT_STAFF_ROW];
+  for (const [index, value] of Object.entries(overrides)) {
+    row[Number(index)] = value;
+  }
+  return row;
 }
 
-function row(overrides: Partial<StaffRow> = {}): StaffRow {
-  return {
-    id: 1,
-    name: 'Sari',
-    phone: '08123',
-    area: 'Pasar Baru',
-    photoUrl: null,
-    trainerId: null,
-    trainerName: null,
-    trainerSkills: null,
-    skills: null,
-    databaseStatus: 'available',
-    active: 1,
-    rating: 4,
-    ...overrides,
-  };
+function statementsWith(prefix: RegExp) {
+  return harness.state.statements.filter((statement) => prefix.test(statement.sql));
 }
 
 beforeEach(() => {
-  db.query.mockReset();
-  db.execute.mockReset();
-  db.execute.mockResolvedValue([{ insertId: 1 }]);
-  db.query.mockResolvedValue([[]]);
+  harness.state.statements.length = 0;
+  harness.state.insertId = 7;
+  harness.state.affectedRows = 1;
+  harness.state.rows = [];
 });
 
 describe('staff model: row mapping', () => {
   it('returns completed booking count, never legacy cleaner rating', async () => {
-    db.query.mockResolvedValue([[{ ...row(), completedBookings: '2' }]]);
+    harness.state.rows = [staffRow({ 11: '2' })];
     const found = await findStaff(1);
     expect(found).toHaveProperty('completedBookings', 2);
     expect(found).not.toHaveProperty('rating');
-    const sql = String(db.query.mock.calls[0]![0]);
-    expect(sql).toContain('COUNT(DISTINCT b.id)');
-    expect(sql).toContain("b.status = 'completed'");
-    expect(sql).not.toContain('average_rating');
+
+    const select = statementsWith(/^select/i)[0];
+    expect(select).toBeDefined();
+    expect(select?.sql).toMatch(/count\s*\(\s*distinct[^)]*`bookings`\.`id`/i);
+    expect(select?.sql).toMatch(/`bookings`\.`status`\s*=\s*\?/i);
+    expect(select?.params).toContain('completed');
+    expect(select?.sql).not.toContain('average_rating');
   });
+
   it('maps a null skills column to an empty array (legacy rows)', async () => {
-    db.query.mockResolvedValue([[row({ skills: null })]]);
+    harness.state.rows = [staffRow({ 8: null })];
     const found = await findStaff(1);
     expect(found?.skills).toEqual([]);
   });
 
   it('parses a stored JSON skills array', async () => {
-    db.query.mockResolvedValue([
-      [row({ skills: JSON.stringify(['AC Repair', 'Carpentry']) })],
-    ]);
+    harness.state.rows = [
+      staffRow({ 8: JSON.stringify(['AC Repair', 'Carpentry']) }),
+    ];
     const found = await findStaff(1);
     expect(found?.skills).toEqual(['AC Repair', 'Carpentry']);
   });
 
   it('falls back to an empty array when skills JSON is malformed', async () => {
-    db.query.mockResolvedValue([[row({ skills: '{not-json' })]]);
+    harness.state.rows = [staffRow({ 8: '{not-json' })];
     const found = await findStaff(1);
     expect(found?.skills).toEqual([]);
   });
 
   it('falls back to an empty array when skills JSON is not an array', async () => {
-    db.query.mockResolvedValue([[row({ skills: JSON.stringify('oops') })]]);
+    harness.state.rows = [staffRow({ 8: JSON.stringify('oops') })];
     const found = await findStaff(1);
     expect(found?.skills).toEqual([]);
   });
 
   it('filters non-string entries from a parsed skills array', async () => {
-    db.query.mockResolvedValue([
-      [row({ skills: JSON.stringify(['Valid', 7, null, 'Also Valid']) })],
-    ]);
+    harness.state.rows = [
+      staffRow({ 8: JSON.stringify(['Valid', 7, null, 'Also Valid']) }),
+    ];
     const found = await findStaff(1);
     expect(found?.skills).toEqual(['Valid', 'Also Valid']);
   });
 
   it('maps database status to the API StaffStatus enum', async () => {
-    db.query.mockResolvedValue([[row({ databaseStatus: 'busy', active: 1 })]]);
+    harness.state.rows = [staffRow({ 9: 'busy', 10: 1 })];
     const found = await findStaff(1);
     expect(found?.status).toBe('Bertugas');
   });
 
   it('maps inactive staff to Nonaktif regardless of database status', async () => {
-    db.query.mockResolvedValue([
-      [row({ databaseStatus: 'available', active: 0 })],
-    ]);
+    harness.state.rows = [staffRow({ 9: 'available', 10: 0 })];
     const found = await findStaff(1);
     expect(found?.status).toBe('Nonaktif');
   });
 
   it('maps offline + active as Masa Training', async () => {
-    db.query.mockResolvedValue([
-      [row({ databaseStatus: 'offline', active: 1 })],
-    ]);
+    harness.state.rows = [staffRow({ 9: 'offline', 10: 1 })];
     const found = await findStaff(1);
     expect(found?.status).toBe('Masa Training');
   });
 
   it('coerces a null photoUrl to null on the staff object', async () => {
-    db.query.mockResolvedValue([[row({ photoUrl: null })]]);
+    harness.state.rows = [staffRow({ 4: null })];
     const found = await findStaff(1);
     expect(found?.photoUrl).toBeNull();
   });
 
   it('qualifies the id in findStaff to avoid an ambiguous join column', async () => {
     await findStaff(1);
-    const [sql] = db.query.mock.calls[0]!;
-    expect(sql).toContain('WHERE cleaners.id = ?');
-    expect(sql).toContain('LEFT JOIN cleaners AS trainers');
+    const select = statementsWith(/^select/i)[0];
+    expect(select?.sql).toMatch(
+      /where\s+`cleaners`\.`id`\s*=\s*\?\s+limit\s*\?/i,
+    );
+    expect(select?.params).toEqual(['completed', 1, 1]);
+    expect(select?.sql).toMatch(/left join `cleaners` `trainers`/i);
   });
 
   it('normalises rows into Staff[] on listStaff', async () => {
-    db.query.mockResolvedValue([
-      [row({ id: 2, name: 'Budi' }), row({ id: 3, name: 'Ani' })],
-    ]);
+    harness.state.rows = [
+      staffRow({ 0: 2, 1: 'Budi' }),
+      staffRow({ 0: 3, 1: 'Ani' }),
+    ];
     const list = await listStaff();
     expect(list).toHaveLength(2);
     expect(list.map((s) => s.id)).toEqual(['2', '3']);
@@ -148,37 +216,42 @@ describe('staff model: insertStaff parameter binding', () => {
     status: 'Tersedia',
   };
 
-  function sqlParams(): unknown[] {
-    return db.execute.mock.calls[0]![1] as unknown[];
+  function insertStatement() {
+    return statementsWith(/^insert/i)[0];
   }
 
-  function sqlOf(): string {
-    return db.execute.mock.calls[0]![0] as string;
+  function readBackStatement() {
+    const selects = statementsWith(/^select/i);
+    return selects[selects.length - 1];
   }
 
   beforeEach(() => {
-    db.execute.mockResolvedValue([{ insertId: 42 }]);
-    db.query.mockResolvedValue([[row({ id: 42 })]]);
+    harness.state.insertId = 42;
+    harness.state.rows = [staffRow({ 0: 42 })];
   });
 
   it('serialises empty skills as [] json by default', async () => {
     await insertStaff(base);
-    expect(sqlParams()).toEqual([
+    const insert = insertStatement();
+    // Urutan bind mengikuti definisi kolom tabel: skills sebelum trainer_id.
+    expect(insert?.params).toEqual([
       'Sari',
       '08123',
       'Pasar Baru',
       null,
-      null,
       '[]',
+      null,
       'available',
       true,
     ]);
-    expect(sqlOf()).toContain('INSERT INTO cleaners');
-    expect(sqlOf()).toContain('is_active');
-    expect(db.query).toHaveBeenCalledWith(
-      expect.stringContaining('WHERE cleaners.id = ? LIMIT 1'),
-      [42],
+    expect(insert?.sql).toContain('insert into `cleaners`');
+    expect(insert?.sql).toContain('`is_active`');
+
+    const readBack = readBackStatement();
+    expect(readBack?.sql).toMatch(
+      /where\s+`cleaners`\.`id`\s*=\s*\?\s+limit\s*\?/i,
     );
+    expect(readBack?.params).toEqual(['completed', 42, 1]);
   });
 
   it('binds a provided photoUrl and skills array', async () => {
@@ -188,13 +261,13 @@ describe('staff model: insertStaff parameter binding', () => {
       skills: ['AC Repair', 'Carpentry'],
       status: 'Bertugas',
     });
-    expect(sqlParams()).toEqual([
+    expect(insertStatement()?.params).toEqual([
       'Sari',
       '08123',
       'Pasar Baru',
       'https://cdn.example/a.png',
-      null,
       JSON.stringify(['AC Repair', 'Carpentry']),
+      null,
       'busy',
       true,
     ]);
@@ -202,13 +275,13 @@ describe('staff model: insertStaff parameter binding', () => {
 
   it('binds Nonaktif status as inactive flag false', async () => {
     await insertStaff({ ...base, status: 'Nonaktif' });
-    expect(sqlParams()).toEqual([
+    expect(insertStatement()?.params).toEqual([
       'Sari',
       '08123',
       'Pasar Baru',
       null,
-      null,
       '[]',
+      null,
       'offline',
       false,
     ]);
@@ -216,20 +289,20 @@ describe('staff model: insertStaff parameter binding', () => {
 
   it('binds Masa Training as offline + active', async () => {
     await insertStaff({ ...base, status: 'Masa Training' });
-    expect(sqlParams()).toEqual([
+    expect(insertStatement()?.params).toEqual([
       'Sari',
       '08123',
       'Pasar Baru',
       null,
-      null,
       '[]',
+      null,
       'offline',
       true,
     ]);
   });
 
   it('throws when the freshly inserted row cannot be read back', async () => {
-    db.query.mockResolvedValue([[]]);
+    harness.state.rows = [];
     await expect(insertStaff(base)).rejects.toThrow(
       'Petugas gagal dibaca setelah dibuat',
     );
@@ -237,100 +310,76 @@ describe('staff model: insertStaff parameter binding', () => {
 });
 
 describe('staff model: updateStaffById parameter binding', () => {
+  function updateStatement() {
+    const updates = statementsWith(/^update/i);
+    return updates[updates.length - 1];
+  }
+
+  function setClause(): string {
+    const sql = updateStatement()?.sql ?? '';
+    return (/set\s+(.*?)\s+where/i.exec(sql)?.[1] ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   beforeEach(() => {
-    db.execute.mockResolvedValue([{ affectedRows: 1 }]);
-    db.query.mockResolvedValue([[row()]]);
+    harness.state.affectedRows = 1;
+    harness.state.rows = [staffRow()];
   });
 
+  // Nama kasus dipertahankan untuk retensi. Kontrak unchanged fields kini
+  // diuji lewat dynamic SET Drizzle: hanya kolom yang diberikan masuk SET.
   it('omits unchanged columns via the IF(flag, value, column) pattern', async () => {
     await updateStaffById(7, { name: 'Budi' });
-    const params = db.execute.mock.calls[0]![1] as unknown[];
-    expect(params).toEqual([
-      true,
-      'Budi',
-      false,
-      '',
-      false,
-      '',
-      false,
-      null,
-      false,
-      null,
-      false,
-      '[]',
-      false,
-      'offline',
-      false,
-      false,
-      7,
-    ]);
-    const sql = db.execute.mock.calls[0]![0] as string;
-    expect(sql).toContain('name = IF(?, ?, name)');
-    expect(sql).toContain('WHERE id = ?');
+    expect(setClause()).toBe('`name` = ?');
+    expect(updateStatement()?.params).toEqual(['Budi', 7]);
+
+    const sql = updateStatement()?.sql ?? '';
+    for (const column of [
+      '`phone`',
+      '`area`',
+      '`photo_url`',
+      '`trainer_id`',
+      '`skills`',
+      '`status`',
+      '`is_active`',
+    ]) {
+      expect(sql).not.toContain(column);
+    }
+    expect(sql).toMatch(/where\s+`cleaners`\.`id`\s*=\s*\?/i);
   });
 
   it('updates photoUrl to null when explicitly patched to null', async () => {
     await updateStaffById(7, { photoUrl: null });
-    const params = db.execute.mock.calls[0]![1] as unknown[];
-    expect(params).toEqual([
-      false,
-      '',
-      false,
-      '',
-      false,
-      '',
-      true,
-      null,
-      false,
-      null,
-      false,
-      '[]',
-      false,
-      'offline',
-      false,
-      false,
-      7,
-    ]);
+    expect(setClause()).toBe('`photo_url` = ?');
+    expect(updateStatement()?.params).toEqual([null, 7]);
   });
 
   it('stringifies skills when patched, keeping other columns intact', async () => {
     await updateStaffById(7, { skills: ['A', 'B'] });
-    const params = db.execute.mock.calls[0]![1] as unknown[];
-    expect(params).toEqual([
-      false,
-      '',
-      false,
-      '',
-      false,
-      '',
-      false,
-      null,
-      false,
-      null,
-      true,
-      JSON.stringify(['A', 'B']),
-      false,
-      'offline',
-      false,
-      false,
-      7,
-    ]);
+    expect(setClause()).toBe('`skills` = ?');
+    expect(updateStatement()?.params).toEqual([JSON.stringify(['A', 'B']), 7]);
+
+    const sql = updateStatement()?.sql ?? '';
+    for (const column of ['`name`', '`phone`', '`area`', '`photo_url`']) {
+      expect(sql).not.toContain(column);
+    }
   });
 
   it('returns null when no row is affected', async () => {
-    db.execute.mockResolvedValue([{ affectedRows: 0 }]);
+    harness.state.affectedRows = 0;
     const result = await updateStaffById(7, { name: 'Budi' });
     expect(result).toBeNull();
-    expect(db.query).not.toHaveBeenCalled();
+    expect(statementsWith(/^select/i)).toHaveLength(0);
   });
 
   it('reads the row back after a successful update', async () => {
-    db.execute.mockResolvedValue([{ affectedRows: 1 }]);
-    db.query.mockResolvedValue([[row({ id: 7 })]]);
+    harness.state.rows = [staffRow({ 0: 7 })];
     await updateStaffById(7, { name: 'Budi' });
-    expect(db.query).toHaveBeenCalledWith(
-      expect.stringContaining('WHERE cleaners.id = ? LIMIT 1'),
-      [7],
+    const readBack = statementsWith(/^select/i)[0];
+    expect(readBack?.sql).toMatch(
+      /where\s+`cleaners`\.`id`\s*=\s*\?\s+limit\s*\?/i,
     );
+    expect(readBack?.params).toEqual(['completed', 7, 1]);
   });
 });

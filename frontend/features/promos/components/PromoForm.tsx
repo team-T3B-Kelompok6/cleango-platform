@@ -271,7 +271,7 @@ export function PromoForm({
                 type="file"
                 name="bannerImage"
                 accept="image/png,image/jpeg,image/webp"
-                className="block w-full text-sm text-ink-muted"
+                className="block w-full min-h-44 rounded-control border border-line bg-surface px-12 py-10 text-sm text-ink-muted"
                 aria-describedby={baseId + '-banner-hint'}
                 onChange={(event) => form.selectBanner(event.target.files?.[0])}
               />

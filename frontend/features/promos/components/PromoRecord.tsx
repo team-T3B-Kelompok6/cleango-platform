@@ -81,11 +81,14 @@ export function PromoRecord({
         <div>
           <dt className="mb-1 text-sm text-ink-muted">Pemakaian</dt>
           <dd className="m-0 text-base text-ink">
-            {promo.usageLimit
+            {promo.usageLimit !== null && promo.usageLimit !== undefined
               ? `Kuota ${promo.usageLimit}`
               : 'Kuota tanpa batas'}{' '}
             · {promo.perCustomerLimit}× per pelanggan
-            {promo.usedCount !== undefined && ` · Dipakai ${promo.usedCount}×`}
+            {promo.usageLimit !== null &&
+              promo.usageLimit !== undefined &&
+              promo.usedCount !== undefined &&
+              ` · Dipakai ${promo.usedCount}×`}
           </dd>
         </div>
       </dl>

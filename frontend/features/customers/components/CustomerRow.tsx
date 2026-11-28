@@ -1,16 +1,28 @@
 import type { RecordData } from '@/types';
-import { displayId } from '@/lib/display';
 import { rupiah, valueText } from '@/lib/resources';
 import { Button, StatusBadge, buttonVariants } from '@/components/ui';
 import { RecordActions } from '@/components/RecordActions';
+import { displayPhone } from '@/lib/customer-contact';
+import { whatsappLink } from '@/lib/whatsapp';
+
+const PLACEHOLDER_EMAIL = '@cleango.customer.local';
+
+/** Email pribadi valid; alamat placeholder internal tidak ditampilkan. */
+function validEmail(value: unknown) {
+  const email = valueText(value).trim();
+  if (!email || email.toLowerCase().endsWith(PLACEHOLDER_EMAIL)) return '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+}
 
 /** Baris daftar customer: tanggal bergabung, statistik, dan WhatsApp. */
 export function CustomerRow({
   item,
   edit,
+  displayNumber,
 }: {
   item: RecordData;
   edit: (item: RecordData, label?: string) => React.ReactNode;
+  displayNumber: number;
 }) {
   const joined =
     item.joined && Number.isFinite(Date.parse(String(item.joined)))
@@ -21,11 +33,14 @@ export function CustomerRow({
         })
       : '—';
   const demo = String(item.id).startsWith('DEMO-');
+  const email = validEmail(item.email);
+  const phoneLabel = displayPhone(item.phone);
+  const waUrl = whatsappLink(String(item.phone ?? ''));
   return (
     <article className="flex min-w-0 flex-col rounded-card border border-line bg-surface p-16">
       <div className="min-w-0">
         <span className="flex flex-wrap items-center gap-5 text-sm leading-[1.5] text-ink-muted">
-          #{displayId(item.id)} · Terdaftar sejak {joined}
+          #{displayNumber} · Terdaftar sejak {joined}
           {typeof item.active === 'boolean' && (
             <StatusBadge status={item.active ? 'Aktif' : 'Nonaktif'} />
           )}
@@ -34,7 +49,10 @@ export function CustomerRow({
           {valueText(item.name)}
         </h3>
         <p className="mt-6 text-base leading-[1.6] break-words text-ink-muted">
-          WhatsApp: {valueText(item.phone)} · {valueText(item.email)}
+          WhatsApp: {phoneLabel || 'Belum dilengkapi'}
+        </p>
+        <p className="mt-2 text-base leading-[1.6] break-words text-ink-muted">
+          Email: {email || 'Belum dilengkapi'}
         </p>
         <div className="mt-11 flex flex-wrap gap-6 text-sm text-ink-muted">
           <span className="rounded-sm bg-canvas px-7 py-5 break-words">
@@ -52,19 +70,16 @@ export function CustomerRow({
       </div>
       <div className="mt-16 w-full border-t border-line pt-14">
         <RecordActions resource="customers" record={item} edit={edit}>
-          {demo ? (
+          {demo || !waUrl ? (
             <Button variant="ghost" disabled>
               WhatsApp belum terhubung
             </Button>
           ) : (
             <a
               className={buttonVariants({ variant: 'ghost' })}
-              href={
-                'https://wa.me/' +
-                String(item.phone).replace(/\D/g, '').replace(/^0/, '62')
-              }
+              href={waUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               Hubungi WhatsApp
             </a>

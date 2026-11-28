@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { getEnv } from '../config/env.js';
-import type { User, UserRole } from '../model/user.model.js';
+import type { User, UserRole } from '../modules/auth/user.model.js';
 
 export interface TokenPayload {
   id: number;

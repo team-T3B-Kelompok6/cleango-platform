@@ -390,6 +390,12 @@ export async function adminDemoRequest(
     });
   }
   await authorize(token);
+  if (url.pathname === '/admin/auth/logout' && method === 'POST') {
+    return demoTransaction((store) => {
+      recordDemoAudit(store.admin!, 'logout', 'auth', 'demo-admin', null, null);
+      return { message: 'Logout admin berhasil' };
+    });
+  }
   if (url.pathname === '/audit-logs') {
     if (method !== 'GET')
       throw new TaskError('Riwayat aktivitas hanya dapat dibaca.', 405);

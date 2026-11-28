@@ -9,7 +9,7 @@ import vm from 'node:vm';
 const native = createRequire(import.meta.url);
 const ts = native('typescript');
 const root = path.resolve(import.meta.dirname, '..');
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'test';
 process.env.ADMIN_DEMO_ENABLED = 'true';
 process.env.CLEANER_DEMO_DATA_DIR = mkdtempSync(
   path.join(tmpdir(), 'cleango-uts-http-'),
@@ -116,6 +116,15 @@ http
         (categoryRoute
           ? pathname.replace('/admin/categories', '/categories')
           : pathname) + url.search;
+      if (pathname === '/admin/notifications/read' && req.method === 'GET') {
+        const authorized =
+          session && req.headers.authorization === 'Bearer ' + session;
+        entry.status = authorized ? 200 : 401;
+        return send(
+          entry.status,
+          authorized ? { bookingIds: [] } : { message: 'Sesi QA diperlukan.' },
+        );
+      }
       if (mode === 'error') {
         entry.status = 503;
         return send(503, { message: 'Gangguan API khusus pengujian.' });

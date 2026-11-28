@@ -6,7 +6,7 @@ vi.mock('../src/config/env.js', () => ({
     GROQ_FALLBACK_MODELS: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
   }),
 }));
-import { askGroq, minimizeChatText } from '../src/lib/groq-chat.js';
+import { askGroq, minimizeChatText } from '../src/modules/chatbot/groq-chat.js';
 const sources = [
   { id: 'service:1', title: 'Harga', text: 'Deep Cleaning mulai Rp150.000.' },
 ];

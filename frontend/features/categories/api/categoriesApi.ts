@@ -60,25 +60,24 @@ export async function createCategoryRecord(
 }
 
 export async function updateCategoryRecord(
+  resource: CategoryResource,
   id: string,
   name: string,
   icon?: string | null,
 ) {
+  const native = categoryPath(resource) === '/admin/categories';
   const result = await request<{ data: unknown }>(
-    categoryPath('services') + '/' + encodeURIComponent(id),
+    categoryPath(resource) + '/' + encodeURIComponent(id),
     {
       method: 'PATCH',
       body: JSON.stringify({
-        name:
-          categoryPath('services') === '/admin/categories' && name === 'Sofa'
-            ? 'Sofa dan Kasur'
-            : name,
-        resource: 'services',
-        ...(icon !== undefined ? { icon } : {}),
+        name: native && name === 'Sofa' ? 'Sofa dan Kasur' : name,
+        resource,
+        ...(resource === 'services' && icon !== undefined ? { icon } : {}),
       }),
     },
   );
-  const category = categoryRecord(result.data, 'services');
+  const category = categoryRecord(result.data, resource);
   if (category.id !== id)
     throw new ApiError('Respons perubahan kategori tidak sesuai.', 502);
   return category;
