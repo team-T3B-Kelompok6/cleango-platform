@@ -20,9 +20,9 @@ export function AuditFilterBar({
     <form
       method="get"
       action="/audit-log"
-      className="grid grid-cols-4 gap-16 border-b border-line bg-canvas p-22 max-lg:grid-cols-2 max-lg:gap-14 max-sm:grid-cols-2 max-sm:gap-10 max-sm:p-16"
+      className="grid grid-cols-4 gap-16 border-b border-line bg-canvas p-22 max-lg:grid-cols-2 max-lg:gap-14 max-sm:grid-cols-1 max-sm:gap-10 max-sm:p-16"
     >
-      <label className={cn('col-span-2', labelClass)}>
+      <label className={cn('col-span-2 max-sm:col-span-1', labelClass)}>
         {copy.search}
         <input
           name="q"
@@ -86,7 +86,7 @@ export function AuditFilterBar({
           className={inputClass}
         />
       </label>
-      <div className="col-span-2 flex flex-wrap justify-end gap-8 self-end max-lg:col-span-2 max-sm:col-span-2 max-sm:[&>*]:flex-1">
+      <div className="col-span-2 flex flex-wrap justify-end gap-8 self-end max-lg:col-span-2 max-sm:col-span-1 max-sm:[&>*]:flex-1">
         <button
           className={buttonVariants({ variant: 'primary', className: 'gap-6' })}
           type="submit"

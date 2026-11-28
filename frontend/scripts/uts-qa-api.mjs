@@ -2,14 +2,14 @@
 // All records/files use a new temporary directory and fictional contacts.
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 const native = createRequire(import.meta.url);
 const ts = native('typescript');
 const root = path.resolve(import.meta.dirname, '..');
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'test';
 process.env.ADMIN_DEMO_ENABLED = 'true';
 process.env.CLEANER_DEMO_DATA_DIR = mkdtempSync(
   path.join(tmpdir(), 'cleango-uts-http-'),
@@ -26,7 +26,11 @@ function load(filename) {
       : id.startsWith('.')
         ? load(path.resolve(path.dirname(filename), id + '.ts'))
         : id.startsWith('@/')
-          ? load(path.join(root, id.slice(2) + '.ts'))
+          ? load(
+              existsSync(path.join(root, id.slice(2)) + '.ts')
+                ? path.join(root, id.slice(2) + '.ts')
+                : path.join(root, id.slice(2), 'index.ts'),
+            )
           : require(id);
   const code = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: {
@@ -112,6 +116,15 @@ http
         (categoryRoute
           ? pathname.replace('/admin/categories', '/categories')
           : pathname) + url.search;
+      if (pathname === '/admin/notifications/read' && req.method === 'GET') {
+        const authorized =
+          session && req.headers.authorization === 'Bearer ' + session;
+        entry.status = authorized ? 200 : 401;
+        return send(
+          entry.status,
+          authorized ? { bookingIds: [] } : { message: 'Sesi QA diperlukan.' },
+        );
+      }
       if (mode === 'error') {
         entry.status = 503;
         return send(503, { message: 'Gangguan API khusus pengujian.' });

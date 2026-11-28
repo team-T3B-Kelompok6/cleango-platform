@@ -7,6 +7,7 @@ export const auditActions: Record<AuditAction, string> = {
   delete: 'Hapus data',
   assign: 'Penugasan',
   login: 'Login',
+  logout: 'Logout',
 };
 
 const auditEntities: Record<string, string> = {
@@ -94,8 +95,8 @@ export function auditHasFilter(filters: AuditFilters) {
     filters.q ||
     filters.adminId ||
     filters.action ||
-    filters.from ||
-    filters.to
+    (filters.from && filters.from !== wibDay(-6)) ||
+    (filters.to && filters.to !== wibDay(0))
   );
 }
 

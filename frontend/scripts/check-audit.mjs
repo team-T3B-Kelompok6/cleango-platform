@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -22,6 +22,10 @@ function load(filename) {
       return {
         cookies: async () => ({
           get: () => (session ? { value: session } : undefined),
+          has: () => Boolean(session),
+          delete: () => {
+            session = '';
+          },
         }),
       };
     if (id === 'next/navigation')
@@ -30,9 +34,22 @@ function load(filename) {
           throw Object.assign(new Error('Redirect'), { redirect: url });
         },
       };
-    if (id.startsWith('.'))
-      return load(path.resolve(path.dirname(filename), id + '.ts'));
-    if (id.startsWith('@/')) return load(path.join(root, id.slice(2) + '.ts'));
+    if (id.startsWith('.')) {
+      const base = path.resolve(path.dirname(filename), id);
+      return load(
+        existsSync(base + '.ts')
+          ? base + '.ts'
+          : existsSync(path.join(base, 'index.ts'))
+            ? path.join(base, 'index.ts')
+            : base + '.tsx',
+      );
+    }
+    if (id.startsWith('@/')) {
+      const base = path.join(root, id.slice(2));
+      return load(
+        existsSync(base + '.ts') ? base + '.ts' : path.join(base, 'index.ts'),
+      );
+    }
     return require(id);
   };
   const code = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -55,7 +72,7 @@ process.env.CLEANER_DEMO_DATA_DIR = mkdtempSync(
 );
 const audit = load(path.join(root, 'lib/audit.ts'));
 const demo = load(path.join(root, 'lib/demo/admin-api.ts'));
-const api = load(path.join(root, 'lib/audit-api.ts'));
+const api = load(path.join(root, 'features/audit/api/auditApi.ts'));
 globalThis.fetch = () => {
   throw new Error('Demo must not contact an upstream API');
 };
@@ -357,6 +374,76 @@ await check(
     process.env.CLEANER_DEMO_ENABLED = 'true';
     assert.equal(mode.adminDemoEnabled(), false);
     process.env.NODE_ENV = previousEnv;
+  },
+);
+await check(
+  'Pagination, filter summary and change labels are derived in lib/audit',
+  async () => {
+    assert.equal(audit.auditPageCount({ total: 0, pageSize: 8 }), 1);
+    assert.equal(audit.auditPageCount({ total: 9, pageSize: 8 }), 2);
+    assert.equal(audit.auditPageCount({ total: 17, pageSize: 8 }), 3);
+    assert.equal(
+      audit.auditPageRange(1, { total: 9, pageSize: 8 }),
+      '1–8 dari 9 aktivitas · Terbaru dahulu',
+    );
+    assert.equal(
+      audit.auditPageRange(2, { total: 9, pageSize: 8 }),
+      '9–9 dari 9 aktivitas · Terbaru dahulu',
+    );
+    const empty = audit.auditFilters({}).filters;
+    assert.equal(audit.auditHasFilter(empty), false);
+    assert.equal(audit.auditHasFilter({ ...empty, page: 3 }), false);
+    assert.equal(audit.auditHasFilter({ ...empty, q: 'harga' }), true);
+    assert.equal(audit.auditHasFilter({ ...empty, from: '2026-10-01' }), true);
+    assert.equal(audit.auditSelectedAdminMissing(empty, []), false);
+    assert.equal(
+      audit.auditSelectedAdminMissing({ ...empty, adminId: 'admin-1' }, [
+        { id: 'admin-2' },
+      ]),
+      true,
+    );
+    assert.equal(
+      audit.auditSelectedAdminMissing({ ...empty, adminId: 'admin-1' }, [
+        { id: 'admin-1' },
+      ]),
+      false,
+    );
+    assert.equal(audit.auditFieldLabel('price'), 'Harga');
+    assert.equal(audit.auditFieldLabel('unknownField'), 'unknownField');
+    assert.equal(audit.auditValueText(null), '—');
+    assert.equal(audit.auditValueText(true), 'Ya');
+    assert.equal(audit.auditValueText([]), 'Tidak ada');
+    assert.equal(audit.auditValueText(['a', 'b']), 'a, b');
+    assert.match(audit.auditValueText({ a: 1 }), /"a": 1/);
+    assert.equal(audit.auditIssue(404), 'unavailable');
+    assert.equal(audit.auditIssue(501), 'unavailable');
+    assert.equal(audit.auditIssue(403), 'error');
+    assert.equal(audit.auditIssue(500), 'error');
+  },
+);
+await check(
+  'Logout records its audit event before clearing the web session',
+  async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.ADMIN_DEMO_ENABLED = 'true';
+    session = (
+      await request('/auth/login', 'POST', {
+        username: 'admin',
+        password: 'admin',
+      })
+    ).accessToken;
+    const token = session;
+    const { logoutAction } = load(path.join(root, 'lib/api/logoutAction.ts'));
+    await assert.rejects(logoutAction(), { redirect: '/login' });
+    assert.equal(session, '');
+    const page = await request(
+      '/audit-logs?action=logout',
+      'GET',
+      undefined,
+      token,
+    );
+    assert.equal(page.data[0]?.action, 'logout');
+    assert.equal(page.data[0]?.summary, 'Keluar dari portal admin');
   },
 );
 console.log(checks.length + ' audit groups passed.');

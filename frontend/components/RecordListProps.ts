@@ -6,4 +6,6 @@ export interface RecordListProps {
   tab: string;
   config: { path: string; singular: string };
   edit: (item: RecordData, label?: string) => ReactNode;
+  /** Nomor urut tampilan baris pertama pada halaman (1-based). */
+  shownFrom?: number;
 }

@@ -2,7 +2,10 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { list, detail } from '@/lib/api';
 import { resources, valueText, shiftOf } from '@/lib/resources';
-import { normalizeScheduleRows } from '@/features/schedules/data/scheduleRules';
+import {
+  normalizeScheduleRows,
+  paginateSchedules,
+} from '@/features/schedules/data/scheduleRules';
 import { faqTabs } from '@/features/faqs';
 import { customerStats } from '@/lib/customers';
 import { pageHref, paginate, parsePage } from '@/lib/pagination';
@@ -114,7 +117,9 @@ export async function ResourceListPage({
     shown,
     from: shownFrom,
     to: shownTo,
-  } = paginate(filtered, requestedPage, pageSize);
+  } = resource === 'schedules'
+    ? paginateSchedules(filtered, requestedPage)
+    : paginate(filtered, requestedPage, pageSize);
   const searchHref = (page: number) => pageHref(config.path, search, page);
   const edit = (item: RecordData, label = 'Detail & Ubah') => (
     <DialogTrigger
@@ -357,6 +362,7 @@ export async function ResourceListPage({
           tab={tab}
           config={config}
           edit={edit}
+          shownFrom={shownFrom}
         />
         <ServiceList
           shown={shown}
@@ -378,6 +384,7 @@ export async function ResourceListPage({
           tab={tab}
           config={config}
           edit={edit}
+          shownFrom={shownFrom}
         />
         <FaqList
           shown={shown}

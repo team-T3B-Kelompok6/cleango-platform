@@ -21,11 +21,21 @@ export interface Order extends RecordData {
   address: string;
   service: string;
   price: number;
+  /** Harga layanan sebelum promo; sama dengan price bila tanpa diskon. */
+  servicePrice?: number;
+  discountAmount?: number;
+  platformFee?: number;
+  promoId?: number | null;
+  promoCode?: string | null;
+  paymentStatus?: string | null;
+  paidAt?: string | null;
   date: string;
   time: string;
   staff: string[];
   status: string;
   notes: string;
+  /** Kode booking persisten (CG-xxxxxx); kosong pada baris lama. */
+  bookingCode?: string;
 }
 export interface Service extends RecordData {
   imageUrl?: string | null;
@@ -81,6 +91,7 @@ export interface Schedule extends RecordData {
   time: string;
   staff: string;
   status: string;
+  isDaily?: boolean;
 }
 export type Resource =
   'orders' | 'services' | 'staff' | 'customers' | 'faqs' | 'schedules';

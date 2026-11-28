@@ -30,7 +30,7 @@ export function ReportTabs({
           href={reportHref({ month, tab: label, range, all })}
           scroll={false}
           className={cn(
-            'inline-flex min-h-40 items-center rounded-[7px] px-14 py-10 text-base whitespace-nowrap transition-colors',
+            'inline-flex min-h-40 items-center justify-center rounded-[7px] px-14 py-10 text-base whitespace-nowrap transition-colors',
             tab === label
               ? 'bg-accent font-semibold text-white'
               : 'font-medium text-ink-soft hover:bg-surface-tint',

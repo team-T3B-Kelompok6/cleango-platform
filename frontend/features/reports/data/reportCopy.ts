@@ -12,7 +12,7 @@ export const REPORT_COPY = {
     all: 'Semua periode',
   },
   chart: {
-    title: 'Tren Pendapatan Mingguan',
+    title: 'Tren Nilai Pesanan Selesai Mingguan',
     captionMonth: 'Akumulasi pesanan selesai pada bulan terpilih',
     captionAll:
       'Akumulasi pesanan selesai dari seluruh periode, dikelompokkan menurut minggu dalam bulan',

@@ -7,6 +7,7 @@ import {
   reportFilename,
   reportRange,
 } from '@/features/reports/data/reportRules';
+import { withOrderWorkTimes } from '@/lib/order-work-times';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,11 @@ export async function GET(request: Request) {
       to: params.get('to'),
       all: params.get('all'),
     });
-    const orders = completedOrders(await list<Order>('orders'), month, range);
+    const orders = completedOrders(
+      await withOrderWorkTimes(await list<Order>('orders')),
+      month,
+      range,
+    );
     return new Response(reportCsv(orders), {
       headers: {
         'Content-Type': 'text/csv;charset=utf-8',

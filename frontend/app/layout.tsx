@@ -1,20 +1,13 @@
 import type { Metadata } from 'next';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
+import { Providers } from './providers';
 import './tokens.css';
 import './globals.css';
-import './admin.css';
 import './overrides.css';
 import './design.css';
-import 'leaflet/dist/leaflet.css';
-import './tracking.css';
 import './management.css';
-import './service-editor.css';
-import './promo-editor.css';
-import './staff-profile.css';
 import './record-dialogs.css';
-import './cleaner.css';
 import './refinement.css';
-import './audit.css';
 const body = DM_Sans({
   subsets: ['latin'],
   variable: '--font-body',
@@ -36,7 +29,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="id" className={body.variable + ' ' + heading.variable}>
-      <body>{children}</body>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

@@ -6,6 +6,7 @@ import { CategoryForm } from './CategoryForm';
 import { helpClass, inputClass, labelClass } from '../data/categoryStyles';
 import type { ManagedCategory } from '../data/categoryTypes';
 import type { Category } from '@/types';
+import { cn } from '@/lib/cn';
 
 /** Pilih satu kategori lalu ubah/namanya, ikonnya, atau hapus. */
 export function CategoryPicker({
@@ -29,7 +30,7 @@ export function CategoryPicker({
         </label>
         <select
           id={id}
-          className={inputClass}
+          className={cn(inputClass, 'text-center')}
           value={selectedId}
           disabled={busy}
           onChange={(event) => setSelectedId(event.target.value)}
@@ -39,8 +40,7 @@ export function CategoryPicker({
           </option>
           {categories.map((category) => (
             <option key={category.id} value={category.id}>
-              {category.name} (
-              {category.serviceCount}{' '}
+              {category.name} ({category.serviceCount}{' '}
               {resource === 'services' ? 'layanan' : 'FAQ'})
             </option>
           ))}

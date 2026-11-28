@@ -348,6 +348,26 @@ export async function dispatchAssignment(order: Order) {
     return 'unavailable';
   }
 }
+// Hash revisi tidak boleh bergantung urutan array dari layanan data.
+// Salinan kanonik dibuat khusus untuk hash; objek hasil tetap utuh.
+function stableRevisionValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stableRevisionValue).sort((a, b) => {
+      const left = JSON.stringify(a);
+      const right = JSON.stringify(b);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .map(([key, item]) => [key, stableRevisionValue(item)] as const)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+    );
+  }
+  return value;
+}
+
 export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
   const [orders, staff] = await Promise.all([
     list<Order>('orders'),
@@ -477,11 +497,13 @@ export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
   }
   return {
     revision: tokenHash(
-      JSON.stringify({
-        orders: timedOrders,
-        staff,
-        tasks: tasks.map(({ task }) => task),
-      }),
+      JSON.stringify(
+        stableRevisionValue({
+          orders: timedOrders,
+          staff,
+          tasks: tasks.map(({ task }) => task),
+        }),
+      ),
     ),
     items,
     demoEnabled: demoEnabled(),

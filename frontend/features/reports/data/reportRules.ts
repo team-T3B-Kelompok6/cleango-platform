@@ -32,17 +32,22 @@ function validReportDate(value: string) {
   );
 }
 
-/** Tanggal WIB hari ini, atau bergeser [offsetDays]. */
-function wibDay(offsetDays = 0) {
+/** Kunci tanggal WIB `YYYY-MM-DD` dari sebuah waktu. */
+function wibDateKey(date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(date);
   const value = (type: string) =>
     parts.find((part) => part.type === type)?.value ?? '';
-  const today = `${value('year')}-${value('month')}-${value('day')}`;
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+/** Tanggal WIB hari ini, atau bergeser [offsetDays]. */
+function wibDay(offsetDays = 0) {
+  const today = wibDateKey(new Date());
   const date = new Date(today + 'T00:00:00Z');
   date.setUTCDate(date.getUTCDate() + offsetDays);
   return date.toISOString().slice(0, 10);
@@ -57,9 +62,11 @@ export function reportRange(search: {
   to?: unknown;
   all?: unknown;
 }): ReportRange | null {
-  if (search.all === '1') return null;
+  // Tanpa filter tanggal sama sekali, tampilkan semua periode. Rentang 7 hari
+  // hanya dipakai bila pengguna mengisi salah satu tanggal.
   const toRaw = typeof search.to === 'string' ? search.to : '';
   const fromRaw = typeof search.from === 'string' ? search.from : '';
+  if (search.all === '1' || (!toRaw && !fromRaw)) return null;
   const today = wibDay(0);
   let to = validReportDate(toRaw) ? toRaw : today;
   let from = validReportDate(fromRaw) ? fromRaw : wibDay(-6);
@@ -88,18 +95,52 @@ export function reportTab(value: unknown): ReportTab {
     : REPORT_TABS[0];
 }
 
+/** Waktu selesai aktual dari `completedAt`/`completed_at`, atau null. */
+function completedTimestamp(order: Order) {
+  for (const value of [order.completedAt, order.completed_at]) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const time = Date.parse(value);
+    if (Number.isFinite(time)) return time;
+  }
+  return null;
+}
+
+export type ReportCompletionDate = {
+  /** Tanggal WIB `YYYY-MM-DD`; '' bila jadwal pun tidak valid. */
+  date: string;
+  /** false berarti memakai tanggal jadwal karena waktu selesai belum tercatat. */
+  fromActual: boolean;
+};
+
+/**
+ * Tanggal pelaporan penyelesaian. `completedAt`/`completed_at` valid dipakai
+ * dulu; baris lama tanpa keduanya jatuh kembali ke tanggal jadwal dengan
+ * penanda `fromActual:false`. `order.date` tidak pernah diubah.
+ */
+export function reportCompletionDate(order: Order): ReportCompletionDate {
+  const completed = completedTimestamp(order);
+  if (completed !== null)
+    return { date: wibDateKey(new Date(completed)), fromActual: true };
+  return {
+    date: DATE_PATTERN.test(String(order.date)) ? String(order.date) : '',
+    fromActual: false,
+  };
+}
+
 /** Pesanan selesai pada periode/bulan dan rentang tanggal terpilih. */
 export function completedOrders(
   orders: Order[],
   month: string,
   range: ReportRange | null = null,
 ) {
-  return orders.filter(
-    (order) =>
-      order.status === 'Selesai' &&
-      (!month || order.date.startsWith(month)) &&
-      (!range || (order.date >= range.from && order.date <= range.to)),
-  );
+  return orders.filter((order) => {
+    if (order.status !== 'Selesai') return false;
+    const { date } = reportCompletionDate(order);
+    return (
+      (!month || date.startsWith(month)) &&
+      (!range || (date >= range.from && date <= range.to))
+    );
+  });
 }
 
 /** Angka utama halaman laporan. */
@@ -118,8 +159,9 @@ export function reportSummary(orders: Order[]) {
 export function weeklyTotals(orders: Order[]) {
   const weeks = [0, 0, 0, 0];
   for (const order of orders) {
-    const day = Number(order.date.slice(-2));
-    if (!Number.isFinite(day) || day < 1) continue;
+    const { date } = reportCompletionDate(order);
+    const day = Number(date.slice(-2));
+    if (!date || !Number.isFinite(day) || day < 1) continue;
     weeks[Math.min(3, Math.floor((day - 1) / 7))] += order.price;
   }
   return weeks;
@@ -156,7 +198,7 @@ export function groupReport(orders: Order[], tab: ReportTab): ReportGroup[] {
   for (const order of orders) {
     const keys =
       tab === REPORT_TABS[1]
-        ? [order.date]
+        ? [reportCompletionDate(order).date]
         : tab === REPORT_TABS[2]
           ? [order.customer]
           : order.staff;
@@ -234,14 +276,28 @@ function csvCell(value: unknown) {
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
-/** Isi CSV laporan: BOM + CRLF, aman dari formula injection. */
+/**
+ * Isi CSV laporan: BOM + CRLF, aman dari formula injection. Kolom Tanggal
+ * memakai `reportCompletionDate(order).date` agar periode dan hitungan cocok
+ * dengan halaman laporan; kolom Tanggal Jadwal menyimpan `order.date` asli
+ * (hanya label jadwal bila tanggal pelaporan bukan dari catatan selesai).
+ */
 export function reportCsv(orders: Order[]) {
   const rows = [
-    ['ID', 'Pelanggan', 'Layanan', 'Tanggal', 'Status', 'Harga'],
+    [
+      'ID',
+      'Pelanggan',
+      'Layanan',
+      'Tanggal',
+      'Tanggal Jadwal',
+      'Status',
+      'Harga',
+    ],
     ...orders.map((order) => [
       order.id,
       order.customer,
       order.service,
+      reportCompletionDate(order).date,
       order.date,
       order.status,
       order.price,

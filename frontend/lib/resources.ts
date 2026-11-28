@@ -217,6 +217,7 @@ export const resources: Record<
       { name: 'date', label: 'Tanggal', kind: 'date', required: true },
       { name: 'time', label: 'Jam shift', required: true },
       { name: 'staff', label: 'Petugas', required: true },
+      { name: 'isDaily', label: 'Berlaku setiap hari (harian)', kind: 'boolean' },
       {
         name: 'status',
         label: 'Status',
@@ -244,25 +245,11 @@ export const valueText = (value: unknown) =>
         ? 'Aktif'
         : 'Nonaktif'
       : String(value ?? '');
-export const tone = (status: string) =>
-  status === 'Batal'
-    ? 'red'
-    : status === 'Nonaktif'
-      ? 'neutral'
-      : status === 'Aktif' ||
-          status === 'Selesai' ||
-          status === 'Tersedia' ||
-          status === 'Siaga & Tersedia'
-        ? 'green'
-        : status === 'Menunggu Lokasi' ||
-            status === 'Menuju Lokasi' ||
-            status === 'Sedang Dikerjakan' ||
-            status === 'Berlangsung' ||
-            status === 'Bertugas' ||
-            status === 'Sedang Bekerja'
-          ? 'blue'
-          : 'amber';
-// Jam mulai shift mengikuti slot booking mobile/backend (BOOKING_SLOTS).
+// Jam mulai booking mobile/backend mengikuti BOOKING_SLOTS (08.00–16.00 per jam).
+// Rentang ditetapkan oleh pemilik: pagi 08.00–10.00, siang 11.00–13.00, sore 14.00–16.00.
+// Slot 10.00 pagi, 13.00 siang, dan 16.00 sore masuk ke shift yang dimulai.
+// Shift ini mengatur tampilan kandidat petugas; pekerjaan boleh menyelesaikan
+// setelah akhir rentang shift.
 export const bookingStartSlots = [
   '08:00',
   '09:00',
@@ -275,15 +262,14 @@ export const bookingStartSlots = [
   '16:00',
 ] as const;
 export const scheduleShifts = [
-  { name: 'Shift Pagi', time: '08.00–12.00 WIB', from: 8 },
-  { name: 'Shift Siang', time: '13.00–17.00 WIB', from: 13 },
-  { name: 'Shift Sore', time: '18.00–21.00 WIB', from: 18 },
+  { name: 'Shift Pagi', time: '08.00–10.00 WIB', from: 8 },
+  { name: 'Shift Siang', time: '11.00–13.00 WIB', from: 11 },
+  { name: 'Shift Sore', time: '14.00–16.00 WIB', from: 14 },
 ];
 export const shiftOf = (time: string) => {
   const hour = Number(time.match(/^(\d{1,2})[:.]/)?.[1] ?? 8);
   return (
-    scheduleShifts.findLast((shift) => hour >= shift.from) ??
-    scheduleShifts[0]
+    scheduleShifts.findLast((shift) => hour >= shift.from) ?? scheduleShifts[0]
   ).name;
 };
 export const shiftEndOf = (time: string) => {

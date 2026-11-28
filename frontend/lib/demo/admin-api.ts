@@ -268,7 +268,8 @@ async function initialize() {
     store.entities.staff.forEach((person, index) => {
       person.joined ??= seed.date(-90 - index * 30);
       person.completedBookings ??= store.entities.orders.filter(
-        (order) => order.status === 'Selesai' && order.staff?.includes(person.name),
+        (order) =>
+          order.status === 'Selesai' && order.staff?.includes(person.name),
       ).length;
     });
     store.entities.customers.forEach((person, index) => {
@@ -389,6 +390,12 @@ export async function adminDemoRequest(
     });
   }
   await authorize(token);
+  if (url.pathname === '/admin/auth/logout' && method === 'POST') {
+    return demoTransaction((store) => {
+      recordDemoAudit(store.admin!, 'logout', 'auth', 'demo-admin', null, null);
+      return { message: 'Logout admin berhasil' };
+    });
+  }
   if (url.pathname === '/audit-logs') {
     if (method !== 'GET')
       throw new TaskError('Riwayat aktivitas hanya dapat dibaca.', 405);
@@ -416,8 +423,7 @@ export async function adminDemoRequest(
   if (url.pathname === '/uploads' && method === 'POST') {
     let file: File | null = null;
     if (options.body instanceof FormData) {
-      const entry =
-        options.body.get('file') ?? options.body.get('bannerImage');
+      const entry = options.body.get('file') ?? options.body.get('bannerImage');
       if (entry instanceof File) file = entry;
     } else if (options.body instanceof File) {
       file = options.body;
