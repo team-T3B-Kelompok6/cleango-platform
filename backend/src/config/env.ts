@@ -26,12 +26,14 @@ export interface AppEnv {
   BREVO_API_KEY: string;
   BREVO_FROM_EMAIL: string;
   BREVO_FROM_NAME: string;
-  TWILIO_ACCOUNT_SID: string;
-  TWILIO_AUTH_TOKEN: string;
-  TWILIO_WHATSAPP_FROM: string;
-  TWILIO_CONTENT_SID: string;
-  WHATSAPP_OTP_ENABLED: boolean;
-  DEMO_OTP_FIXED_CODE: string;
+  RESEND_API_KEY: string;
+  RESEND_FROM_EMAIL: string;
+  RESEND_FROM_NAME: string;
+  INFOBIP_BASE_URL: string;
+  INFOBIP_API_KEY: string;
+  INFOBIP_WHATSAPP_SENDER: string;
+  INFOBIP_OTP_TEMPLATE_NAME: string;
+  INFOBIP_OTP_TEMPLATE_LANGUAGE: string;
   OTP_DEV_MODE: boolean;
   OTP_TTL_SECONDS: number;
   OTP_MAX_ATTEMPTS: number;
@@ -116,12 +118,14 @@ export function getEnv(): AppEnv {
     BREVO_API_KEY: process.env.BREVO_API_KEY?.trim() ?? '',
     BREVO_FROM_EMAIL: process.env.BREVO_FROM_EMAIL?.trim() ?? '',
     BREVO_FROM_NAME: process.env.BREVO_FROM_NAME?.trim() || 'CleanGo',
-    TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID?.trim() ?? '',
-    TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN?.trim() ?? '',
-    TWILIO_WHATSAPP_FROM: process.env.TWILIO_WHATSAPP_FROM?.trim() ?? '',
-    TWILIO_CONTENT_SID: process.env.TWILIO_CONTENT_SID?.trim() ?? '',
-    WHATSAPP_OTP_ENABLED: process.env.WHATSAPP_OTP_ENABLED === 'true',
-    DEMO_OTP_FIXED_CODE: process.env.DEMO_OTP_FIXED_CODE?.trim() ?? '',
+    RESEND_API_KEY: process.env.RESEND_API_KEY?.trim() ?? '',
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL?.trim() ?? '',
+    RESEND_FROM_NAME: process.env.RESEND_FROM_NAME?.trim() || 'CleanGo',
+    INFOBIP_BASE_URL: process.env.INFOBIP_BASE_URL?.trim() ?? '',
+    INFOBIP_API_KEY: process.env.INFOBIP_API_KEY?.trim() ?? '',
+    INFOBIP_WHATSAPP_SENDER: process.env.INFOBIP_WHATSAPP_SENDER?.trim() ?? '',
+    INFOBIP_OTP_TEMPLATE_NAME: process.env.INFOBIP_OTP_TEMPLATE_NAME?.trim() ?? 'authentication',
+    INFOBIP_OTP_TEMPLATE_LANGUAGE: process.env.INFOBIP_OTP_TEMPLATE_LANGUAGE?.trim() ?? 'en',
     OTP_DEV_MODE: process.env.OTP_DEV_MODE === 'true',
     OTP_TTL_SECONDS: otpTtl,
     OTP_MAX_ATTEMPTS: otpMaxAttempts,

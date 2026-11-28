@@ -5,8 +5,8 @@ import { requestLogger } from './lib/logger.js';
 import { globalErrorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { apiRouter } from './routes/index.js';
 import { UPLOAD_DIR } from './lib/image-storage.js';
-import { postMidtransWebhook } from './controller/payment.controller.js';
-import { customerPhotoRouter } from './routes/customer/photo.routes.js';
+import { postMidtransWebhook } from './modules/payment/payment.controller.js';
+import { customerPhotoRouter } from './modules/chatbot/photo.routes.js';
 
 export function createApp() {
   const app = express();

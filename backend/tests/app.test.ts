@@ -2,13 +2,13 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
-vi.mock('../src/model/booking.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/booking.model.js')>()),
+vi.mock('../src/modules/booking/booking.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/booking/booking.model.js')>()),
   resolveBookableServiceId: vi.fn().mockImplementation((identifier: string) =>
     identifier === '0' ? Promise.resolve(null) : Promise.resolve(1),
   ),

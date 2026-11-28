@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn(), getConnection: vi.fn() }));
 vi.mock('../src/lib/db.js', () => ({ pool: db }));
-import { addDays, createBooking } from '../src/model/booking.model.js';
-import { insertBooking, updateBookingById } from '../src/model/order.model.js';
+import { addDays, createBooking } from '../src/modules/booking/booking.model.js';
+import { insertBooking, updateBookingById } from '../src/modules/order/order.model.js';
 
 const date = addDays(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()), 1);
 const input = { customerId: 10, customerName: 'Budi', serviceName: 'Deep', date, time: '10:00', price: 100000, status: 'Menunggu Assign', notes: '' };
@@ -14,7 +14,19 @@ let serviceDuration: number;
 let tail: Promise<void>;
 let connections: ReturnType<typeof connection>[];
 
+function sqlText(target: unknown): string {
+  if (typeof target === 'string') return target;
+  if (typeof target === 'object' && target !== null && 'sql' in target) {
+    const value = (target as { sql?: unknown }).sql;
+    return typeof value === 'string' ? value : '';
+  }
+  return '';
+}
+
 // SQL boundary only: no server connection, migrations, or persistent writes.
+// Order business SQL stays on the raw `execute` driver path; the availability
+// shim acquires its advisory lock and reads capacity through Drizzle `query`
+// with rowsAsArray driver rows, exactly like the real bridge.
 function connection() {
   let unlock: (() => void) | undefined;
   let active = false;
@@ -24,21 +36,41 @@ function connection() {
     rollback: vi.fn(async () => { active = false; }),
     release: vi.fn(),
     destroy: vi.fn(() => unlock?.()),
-    execute: vi.fn(async (sql: string, args: unknown[] = []): Promise<unknown[]> => {
+    query: vi.fn(async (target: unknown, values: unknown[] = []): Promise<unknown[]> => {
+      const sql = sqlText(target);
       if (sql.includes('GET_LOCK')) {
         expect(active).toBe(false);
-        expect(args).toEqual(['cleango_booking_capacity']);
+        expect(values).toEqual(['cleango_booking_capacity', 5]);
         const previous = tail;
         tail = new Promise<void>((resolve) => { unlock = resolve; });
         await previous;
-        return [[{ ok: 1 }]];
+        return [[[1]], []];
       }
       if (sql.includes('RELEASE_LOCK')) {
         expect(active).toBe(false);
-        expect(args).toEqual(['cleango_booking_capacity']);
+        expect(values).toEqual(['cleango_booking_capacity']);
         unlock?.();
-        return [[{ ok: 1 }]];
+        return [[[1]], []];
       }
+      if (sql.includes('hold_until')) return [[], []];
+      if (sql.includes('TIMESTAMPDIFF')) {
+        expect(sql).toContain('not in');
+        expect(sql).not.toMatch(/payments|hold_until/);
+        expect(values.slice(1, 3)).toEqual(['cancelled', 'rescheduled']);
+        const excludeId = Number(values[3]);
+        return [
+          reservations
+            .filter((row) => row.id !== excludeId)
+            .map((row) => [row.start, row.duration]),
+          [],
+        ];
+      }
+      if (sql.includes('from `cleaners`')) return [[[capacity]], []];
+      return [[], []];
+    }),
+    execute: vi.fn(async (sql: string, args: unknown[] = []): Promise<unknown[]> => {
+      if (sql.includes('GET_LOCK') || sql.includes('RELEASE_LOCK'))
+        throw new Error('lock SQL must use the Drizzle query transport');
       expect(active).toBe(true);
       if (sql.includes('FROM payments')) return [[]];
       if (sql.includes('FOR UPDATE')) return [[current]];
@@ -88,7 +120,9 @@ function writes(conn = connections[0]!) {
 }
 
 function released(conn = connections[0]!) {
-  expect(conn.execute.mock.calls.filter(([sql]) => sql.includes('RELEASE_LOCK'))).toHaveLength(1);
+  const releaseCalls = [...conn.query.mock.calls, ...conn.execute.mock.calls]
+    .filter(([target]) => sqlText(target).includes('RELEASE_LOCK'));
+  expect(releaseCalls).toHaveLength(1);
   expect(conn.release).toHaveBeenCalledOnce();
 }
 
@@ -132,8 +166,8 @@ describe('admin capacity writes', () => {
     conn.execute.mockImplementation(async (sql, args) => sql.includes('FOR UPDATE') ? [[]] : execute(sql, args));
     db.getConnection.mockResolvedValue(conn);
     await expect(updateBookingById(1, { time: '09:00' })).resolves.toBeNull();
-    expect(conn.execute.mock.calls[0]?.[0]).toContain('GET_LOCK');
-    expect(conn.execute.mock.calls[1]?.[0]).toContain('FOR UPDATE');
+    expect(sqlText(conn.query.mock.calls[0]?.[0])).toContain('GET_LOCK');
+    expect(conn.execute.mock.calls[0]?.[0]).toContain('FOR UPDATE');
     expect(conn.rollback).toHaveBeenCalledOnce();
     released(conn);
   });
@@ -143,7 +177,8 @@ describe('admin capacity writes', () => {
     serviceDuration = 240;
     await updateBookingById(1, { time: '09:00' });
     expect(writes()[0]![0]).not.toContain('service_duration_minutes = ?');
-    expect(connections[0]!.execute.mock.calls.find(([sql]) => sql.includes('TIMESTAMPDIFF'))?.[1]).toEqual([date, 1, 1080, date, date]);
+    expect(connections[0]!.query.mock.calls.find(([target]) => sqlText(target).includes('TIMESTAMPDIFF'))?.[1])
+      .toEqual([date, 'cancelled', 'rescheduled', 1, 1080, date, date]);
     await updateBookingById(1, { serviceName: 'Deep' });
     expect(writes(connections[1])[0]).toEqual([expect.stringContaining('service_duration_minutes = ?'), [2, 240, '08:00:00', 1]]);
     released(connections[1]);
@@ -169,7 +204,7 @@ describe('admin capacity writes', () => {
     current.date = '2020-01-01';
     current.duration = 0;
     await expect(updateBookingById(1, { status: 'Selesai', notes: 'done' })).resolves.toBeTruthy();
-    expect(connections[1]!.execute.mock.calls.some(([sql]) => /GET_LOCK|TIMESTAMPDIFF/.test(sql))).toBe(false);
+    expect(connections[1]!.query.mock.calls.some(([target]) => /GET_LOCK|TIMESTAMPDIFF/.test(sqlText(target)))).toBe(false);
     expect(writes(connections[1])[0]?.[1]).toEqual(['done', 'completed', 1]);
     expect(connections[1]!.release).toHaveBeenCalledOnce();
   });
@@ -182,7 +217,7 @@ describe('admin capacity writes', () => {
     expect(connections[0]!.execute.mock.calls.find(([sql]) => sql.includes('FROM services'))).toEqual([
       expect.stringContaining('(is_active = TRUE OR id = ?)'), ['Deep', 2],
     ]);
-    expect(connections[0]!.execute.mock.calls.some(([sql]) => sql.includes('TIMESTAMPDIFF'))).toBe(false);
+    expect(connections[0]!.query.mock.calls.some(([target]) => sqlText(target).includes('TIMESTAMPDIFF'))).toBe(false);
     released();
   });
 
@@ -204,10 +239,10 @@ describe('admin capacity writes', () => {
 
   it.each(['create', 'update'])('destroys session rather than pooling leaked lock after %s', async (operation) => {
     const conn = connection();
-    const execute = conn.execute.getMockImplementation()!;
-    conn.execute.mockImplementation(async (sql, args) => {
-      if (sql.includes('RELEASE_LOCK')) throw new Error('connection lost');
-      return execute(sql, args);
+    const query = conn.query.getMockImplementation()!;
+    conn.query.mockImplementation(async (target, values) => {
+      if (sqlText(target).includes('RELEASE_LOCK')) throw new Error('connection lost');
+      return query(target, values);
     });
     db.getConnection.mockResolvedValue(conn);
     if (operation === 'create') await insertBooking(input);
@@ -218,11 +253,11 @@ describe('admin capacity writes', () => {
 
   it('returns conflict on lock timeout without beginning transaction or releasing unowned lock', async () => {
     const conn = connection();
-    conn.execute.mockResolvedValue([[{ ok: 0 }]]);
+    conn.query.mockResolvedValue([[[0]], []]);
     db.getConnection.mockResolvedValue(conn);
     await expect(insertBooking(input)).rejects.toMatchObject({ code: 'BUSY' });
     expect(conn.beginTransaction).not.toHaveBeenCalled();
-    expect(conn.execute).toHaveBeenCalledOnce();
+    expect(conn.query).toHaveBeenCalledOnce();
     expect(conn.release).toHaveBeenCalledOnce();
   });
 });

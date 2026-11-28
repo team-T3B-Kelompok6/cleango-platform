@@ -52,9 +52,9 @@ suite('catalog edit does not change existing bookings (RUN_DB_TESTS=1)', () => {
   });
 
   it('keeps the booking price and duration after the catalog changes', async () => {
-    const { createBooking, findCustomerBooking } = await import('../src/model/booking.model.js');
+    const { createBooking, findCustomerBooking } = await import('../src/modules/booking/booking.model.js');
     const { updatePlatformService, findPlatformService } = await import(
-      '../src/model/platform-service.model.js'
+      '../src/modules/catalog/platform-service.model.js'
     );
     const created = await createBooking({
       customerId: userId,
@@ -79,7 +79,7 @@ suite('catalog edit does not change existing bookings (RUN_DB_TESTS=1)', () => {
 
   it('reads back an image url saved by the admin catalog', async () => {
     const { updatePlatformService, findPlatformService } = await import(
-      '../src/model/platform-service.model.js'
+      '../src/modules/catalog/platform-service.model.js'
     );
     await updatePlatformService(serviceId, { imageUrl: '/uploads/uji.jpg' });
     expect((await findPlatformService(serviceId))?.imageUrl).toBe('/uploads/uji.jpg');

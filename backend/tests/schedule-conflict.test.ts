@@ -1,110 +1,104 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { insertSchedule, updateScheduleById } from '../src/model/schedule.model.js';
+import { insertSchedule, updateScheduleById } from '../src/modules/schedule/schedule.model.js';
 
-const { connection, pool } = vi.hoisted(() => {
-  const connection = {
-    beginTransaction: vi.fn(async () => {}),
-    commit: vi.fn(async () => {}),
-    rollback: vi.fn(async () => {}),
-    release: vi.fn(() => {}),
-    query: vi.fn(),
-    execute: vi.fn(),
+// Transport sintetis: SQL dibentuk Drizzle mysql2 sungguhan, transaksi dan lock dapat diamati.
+const harness = vi.hoisted(() => {
+  type CleanerRow = { id: number; name: string };
+  type ShiftRow = {
+    id: number;
+    cleanerId: number;
+    date: string;
+    start: string;
+    end: string;
+    status: string;
   };
-  const pool = {
-    getConnection: vi.fn(async () => connection),
-    query: vi.fn(async () => [[]]),
-    execute: vi.fn(async () => [{ affectedRows: 0 }]),
+  type Statement = { sql: string; params: unknown[] };
+
+  const statements: Statement[] = [];
+  const state = {
+    statements,
+    begins: 0,
+    commits: 0,
+    rollbacks: 0,
+    nextId: 1,
+    cleaners: [] as CleanerRow[],
+    shifts: [] as ShiftRow[],
   };
-  return { connection, pool };
-});
 
-vi.mock('../src/lib/db.js', () => ({ pool }));
+  function shiftRow(shift: ShiftRow): unknown[] {
+    return [shift.cleanerId, shift.date, shift.start, shift.end, shift.status];
+  }
 
-const staffName = 'Petugas Uji';
-const date = '2099-01-15';
+  function scheduleRow(shift: ShiftRow): unknown[] {
+    const cleaner = state.cleaners.find((item) => item.id === shift.cleanerId);
+    return [
+      shift.id,
+      shift.cleanerId,
+      cleaner?.name ?? '',
+      shift.date,
+      shift.start,
+      shift.end,
+      shift.status,
+    ];
+  }
 
-let cleaners: Array<{ id: number; name: string }> = [];
-let shifts: Array<{
-  id: number;
-  cleanerId: number;
-  date: string;
-  start: string;
-  end: string;
-  status: string;
-}> = [];
-let nextShiftId = 1;
+  function respond(sql: string, params: unknown[]): [unknown, unknown] {
+    statements.push({ sql, params });
+    const text = sql.replace(/`/g, '').toLowerCase();
 
-function resetState(): void {
-  cleaners = [{ id: 1, name: staffName }];
-  shifts = [];
-  nextShiftId = 1;
-  connection.query.mockReset();
-  connection.execute.mockReset();
-  connection.beginTransaction.mockClear();
-  connection.commit.mockClear();
-  connection.rollback.mockClear();
-  connection.release.mockClear();
-
-  connection.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
-    const text = String(sql);
-    if (text.includes('FROM cleaners WHERE id = ? FOR UPDATE')) {
-      const id = Number(params[0]);
-      const row = cleaners.find((cleaner) => cleaner.id === id);
-      return [row ? [{ id: row.id }] : []];
+    if (text.startsWith('begin')) {
+      state.begins += 1;
+      return [{}, undefined];
     }
-    if (text.includes('FROM cleaners WHERE name = ?')) {
-      const name = params[0];
-      const row = cleaners.find((cleaner) => cleaner.name === name);
-      return [row ? [{ id: row.id }] : []];
+    if (text.startsWith('commit')) {
+      state.commits += 1;
+      return [{}, undefined];
     }
-    if (text.includes('FROM staff_shifts') && text.includes('cleaner_id = ?') && text.includes('schedule_date = ?')) {
-      const cleanerId = Number(params[0]);
-      const targetDate = params[1];
-      const newEnd = params[2];
-      const newStart = params[3];
-      const excludeId = params[4];
-      const found = shifts.find((shift) =>
-        shift.cleanerId === cleanerId &&
-        shift.date === targetDate &&
-        shift.status !== 'Nonaktif' &&
-        (excludeId === undefined || shift.id !== Number(excludeId)) &&
-        shift.start < String(newEnd) &&
-        shift.end > String(newStart),
-      );
-      return [found ? [{ id: found.id }] : []];
+    if (text.startsWith('rollback')) {
+      state.rollbacks += 1;
+      return [{}, undefined];
     }
-    if (text.includes('FROM staff_shifts') && (text.includes('WHERE id = ?') || text.includes('WHERE ss.id = ?'))) {
-      const id = Number(params[0]);
-      const shift = shifts.find((item) => item.id === id);
-      if (!shift) return [[]];
-      const cleaner = cleaners.find((item) => item.id === shift.cleanerId);
-      if (text.includes('JOIN cleaners')) {
-        return [[{
-          id: shift.id,
-          cleanerId: shift.cleanerId,
-          staffName: cleaner?.name ?? '',
-          scheduleDate: new Date(`${shift.date}T00:00:00.000Z`),
-          startTime: shift.start,
-          endTime: shift.end,
-          status: shift.status,
-        }]];
+
+    if (text.includes('from cleaners')) {
+      if (text.includes('name = ?')) {
+        const row = state.cleaners.find((item) => item.name === String(params[0]));
+        return [row ? [[row.id]] : [], undefined];
       }
-      return [[{
-        cleanerId: shift.cleanerId,
-        scheduleDate: new Date(`${shift.date}T00:00:00.000Z`),
-        startTime: shift.start,
-        endTime: shift.end,
-        status: shift.status,
-      }]];
+      const id = Number(params[0]);
+      const row = state.cleaners.find((item) => item.id === id);
+      return [row ? [row.id] : [], undefined];
     }
-    return [[]];
-  });
 
-  connection.execute.mockImplementation(async (sql: string, params: unknown[] = []) => {
-    const text = String(sql);
-    if (text.startsWith('INSERT INTO staff_shifts')) {
-      const id = nextShiftId++;
-      shifts.push({
+    if (text.includes('from staff_shifts')) {
+      if (text.includes('inner join cleaners')) {
+        const id = Number(params[0]);
+        const shift = state.shifts.find((item) => item.id === id);
+        return [shift ? [scheduleRow(shift)] : [], undefined];
+      }
+      if (text.includes('cleaner_id = ?') && text.includes('schedule_date = ?')) {
+        const cleanerId = Number(params[0]);
+        const targetDate = String(params[1]);
+        const newEnd = String(params[2]);
+        const newStart = String(params[3]);
+        const excludeId = text.includes("id <> ?") ? Number(params[5]) : undefined;
+        const found = state.shifts.find((shift) =>
+          shift.cleanerId === cleanerId &&
+          shift.date === targetDate &&
+          shift.status !== 'Nonaktif' &&
+          (excludeId === undefined || shift.id !== excludeId) &&
+          shift.start < newEnd &&
+          shift.end > newStart,
+        );
+        return [found ? [[found.id]] : [], undefined];
+      }
+      const id = Number(params[0]);
+      const shift = state.shifts.find((item) => item.id === id);
+        return [shift ? [shiftRow(shift)] : [], undefined];
+    }
+
+    if (text.startsWith('insert into staff_shifts')) {
+      const id = state.nextId++;
+      state.shifts.push({
         id,
         cleanerId: Number(params[0]),
         date: String(params[1]),
@@ -112,16 +106,16 @@ function resetState(): void {
         end: String(params[3]),
         status: String(params[4]),
       });
-      return [{ insertId: id, affectedRows: 1 }];
+      return [{ insertId: id, affectedRows: 1 }, undefined];
     }
-    if (text.startsWith('UPDATE staff_shifts')) {
+
+    if (text.startsWith('update staff_shifts')) {
       const id = Number(params[params.length - 1]);
-      const shift = shifts.find((item) => item.id === id);
+      const shift = state.shifts.find((item) => item.id === id);
       if (shift) {
-        const setPart = text.match(/SET (.*) WHERE/)?.[1] ?? '';
-        const fields = setPart.split(',').map((field) => field.trim());
+        const setPart = text.match(/set (.*) where/)?.[1] ?? '';
         let index = 0;
-        for (const field of fields) {
+        for (const field of setPart.split(',').map((part) => part.trim())) {
           if (field === 'schedule_date = ?') shift.date = String(params[index++]);
           else if (field === 'start_time = ?') shift.start = String(params[index++]);
           else if (field === 'end_time = ?') shift.end = String(params[index++]);
@@ -130,14 +124,67 @@ function resetState(): void {
           else index++;
         }
       }
-      return [{ affectedRows: shift ? 1 : 0 }];
+      return [{ affectedRows: shift ? 1 : 0 }, undefined];
     }
-    return [{ affectedRows: 0 }];
-  });
-}
+
+    if (text.startsWith('delete from staff_shifts')) {
+      const id = Number(params[0]);
+      const index = state.shifts.findIndex((item) => item.id === id);
+      if (index >= 0) state.shifts.splice(index, 1);
+      return [{ affectedRows: index >= 0 ? 1 : 0 }, undefined];
+    }
+
+    return [{}, undefined];
+  }
+
+  function sqlOf(query: { sql: string } | string): string {
+    return typeof query === 'string' ? query : query.sql;
+  }
+
+  const connection = {
+    async query(query: { sql: string } | string, params: unknown[] = []) {
+      return respond(sqlOf(query), params);
+    },
+    async execute(sql: string, params: unknown[] = []) {
+      return respond(sql, params);
+    },
+    release() {},
+    end() {},
+  };
+
+  const pool = {
+    async getConnection() {
+      return connection;
+    },
+    async query(query: { sql: string } | string, params: unknown[] = []) {
+      return respond(sqlOf(query), params);
+    },
+    async execute(sql: string, params: unknown[] = []) {
+      return respond(sql, params);
+    },
+    end() {},
+  };
+
+  return { state, pool };
+});
+
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  const database = drizzle(harness.pool as never);
+  return { database, db: database, closeDatabase: async () => undefined };
+});
+
+const staffName = 'Petugas Uji';
+const date = '2099-01-15';
 
 beforeEach(() => {
-  resetState();
+  harness.state.statements.length = 0;
+  harness.state.begins = 0;
+  harness.state.commits = 0;
+  harness.state.rollbacks = 0;
+  harness.state.nextId = 1;
+  harness.state.cleaners = [{ id: 1, name: staffName }];
+  harness.state.shifts = [];
 });
 
 describe('schedule conflict handling', () => {
@@ -150,8 +197,9 @@ describe('schedule conflict handling', () => {
 
   it('rejects overlapping intervals', async () => {
     await insertSchedule({ date, staff: staffName, status: 'Terjadwal', time: '08.00–10.00 WIB' });
-    await expect(insertSchedule({ date, staff: staffName, status: 'Terjadwal', time: '09.00–11.00 WIB' }))
-      .rejects.toThrow('SHIFT_CONFLICT');
+    await expect(
+      insertSchedule({ date, staff: staffName, status: 'Terjadwal', time: '09.00–11.00 WIB' }),
+    ).rejects.toThrow('SHIFT_CONFLICT');
   });
 
   it('allows editing a shift to its own interval', async () => {
@@ -169,9 +217,9 @@ describe('schedule conflict handling', () => {
 
   it('locks cleaner before shift rows', async () => {
     await insertSchedule({ date, staff: staffName, status: 'Terjadwal', time: '08.00–10.00 WIB' });
-    const lockOrder = connection.query.mock.calls
-      .map((call) => String(call[0]))
-      .filter((sql) => sql.includes('FOR UPDATE'));
+    const lockOrder = harness.state.statements
+      .map((statement) => statement.sql)
+      .filter((sql) => sql.toLowerCase().includes('for update'));
     expect(lockOrder.length).toBeGreaterThan(0);
     expect(lockOrder[0]).toContain('cleaners');
     expect(lockOrder.some((sql) => sql.includes('staff_shifts'))).toBe(true);

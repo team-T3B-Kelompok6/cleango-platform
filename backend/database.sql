@@ -304,6 +304,7 @@ CREATE TABLE IF NOT EXISTS staff_shifts (
   schedule_date DATE NOT NULL,
   start_time TIME NOT NULL,
   end_time TIME NOT NULL,
+  is_daily BOOLEAN NOT NULL DEFAULT FALSE,
   status VARCHAR(40) NOT NULL DEFAULT 'Terjadwal',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -311,6 +312,20 @@ CREATE TABLE IF NOT EXISTS staff_shifts (
     FOREIGN KEY (cleaner_id) REFERENCES cleaners(id) ON DELETE CASCADE,
   CONSTRAINT chk_staff_shifts_time CHECK (end_time > start_time),
   INDEX idx_staff_shifts_slot (cleaner_id, schedule_date, start_time)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cutis (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  cleaner_id BIGINT UNSIGNED NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  is_daily BOOLEAN NOT NULL DEFAULT FALSE,
+  status VARCHAR(40) NOT NULL DEFAULT 'Cuti',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cutis_cleaner FOREIGN KEY (cleaner_id) REFERENCES cleaners(id) ON DELETE CASCADE,
+  CONSTRAINT chk_cutis_dates CHECK (end_date >= start_date),
+  INDEX idx_cutis_slot (cleaner_id, start_date, end_date)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS booking_status_history (

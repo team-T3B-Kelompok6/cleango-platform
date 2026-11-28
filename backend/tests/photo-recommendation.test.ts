@@ -6,7 +6,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 const mocks = vi.hoisted(() => ({ vision: vi.fn() }));
-vi.mock('../src/lib/groq-vision.js', () => ({ analyzeWithGroq: mocks.vision }));
+vi.mock('../src/modules/chatbot/groq-vision.js', () => ({ analyzeWithGroq: mocks.vision }));
 vi.mock('../src/middleware/auth.middleware.js', () => ({
   authenticate: (req: any, _res: any, next: any) => {
     if (req.headers.authorization) {
@@ -27,12 +27,12 @@ vi.mock('../src/middleware/auth.middleware.js', () => ({
 vi.mock('../src/config/env.js', () => ({
   getEnv: () => ({ CHATBOT_VISION_ENABLED: true }),
 }));
-import { createPhotoRouter } from '../src/routes/customer/photo.routes.js';
-import { normalizePhoto } from '../src/lib/photo-image.js';
+import { createPhotoRouter } from '../src/modules/chatbot/photo.routes.js';
+import { normalizePhoto } from '../src/modules/chatbot/photo-image.js';
 import {
   parsePhotoAnalysis,
   photoAnalysisResult,
-} from '../src/lib/photo-analysis.js';
+} from '../src/modules/chatbot/photo-analysis.js';
 
 const analysis = {
   cleanliness: 'moderate',

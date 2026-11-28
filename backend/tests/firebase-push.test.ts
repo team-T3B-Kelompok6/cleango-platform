@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pushModel = vi.hoisted(() => ({
   listPushDevices: vi.fn().mockResolvedValue([]),
+  listAllPushDevices: vi.fn().mockResolvedValue([]),
   unregisterPushDevice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const mockGetAccessToken = vi.hoisted(() => vi.fn().mockResolvedValue('access-token'));
 
-vi.mock('../src/model/customer-push-device.model.js', async () => ({
+vi.mock('../src/modules/notifications/customer-push-device.model.js', async () => ({
   ...pushModel,
 }));
 
@@ -17,7 +18,11 @@ vi.mock('google-auth-library', async () => ({
   },
 }));
 
-import { notifyBookingCreated, notifyCustomerNotification } from '../src/lib/firebase-push.js';
+import {
+  notifyBookingCreated,
+  notifyCustomerNotification,
+  notifyPromoBroadcast,
+} from '../src/lib/firebase-push.js';
 
 const origEnv = { ...process.env };
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -25,6 +30,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetAccessToken.mockResolvedValue('access-token');
+  pushModel.listAllPushDevices.mockResolvedValue([]);
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
   process.env = { ...origEnv };
@@ -130,7 +136,13 @@ describe('notifyBookingCreated', () => {
       type: 'payment', title: 'Pembayaran diterima', message: 'Pembayaran BK-1 diterima.' });
     const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
     expect(payload.message.notification).toEqual({ title: 'Pembayaran diterima', body: 'Pembayaran BK-1 diterima.' });
-    expect(payload.message.data).toEqual({ type: 'payment', notificationId: '88', bookingId: '19' });
+    expect(payload.message.data).toEqual({
+      type: 'payment',
+      notificationId: '88',
+      bookingId: '19',
+      eventId: 'notification-88',
+    });
+    expect(payload.message.android.collapse_key).toBe('notification-88');
   });
 
   it('tidak mengirim saat project ID tidak valid', async () => {
@@ -139,5 +151,77 @@ describe('notifyBookingCreated', () => {
     await notifyBookingCreated(10);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(pushModel.unregisterPushDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe('notifyPromoBroadcast', () => {
+  it('mengirim promo ke seluruh perangkat pelanggan', async () => {
+    pushModel.listAllPushDevices.mockResolvedValue([
+      { userId: 10, token: 'token-a' },
+      { userId: 11, token: 'token-b' },
+    ]);
+    respondWith(200, { name: 'projects/test-project/messages/1' });
+
+    await notifyPromoBroadcast({ title: 'Promo baru: Hemat', message: 'Diskon 20%.' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
+    expect(payload.message.notification).toEqual({
+      title: 'Promo baru: Hemat',
+      body: 'Diskon 20%.',
+    });
+    expect(payload.message.data).toEqual({ type: 'promo' });
+    expect(payload.message.android.notification.channel_id).toBe('cleango_orders');
+  });
+
+  it('tidak mengirim saat tidak ada perangkat atau konfigurasi FCM', async () => {
+    await notifyPromoBroadcast({ title: 'Promo', message: 'Isi' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    delete process.env.CLEANGO_FCM_PROJECT_ID;
+    pushModel.listAllPushDevices.mockResolvedValue([{ userId: 10, token: 'token-a' }]);
+    await notifyPromoBroadcast({ title: 'Promo', message: 'Isi' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('menghapus token promo yang sudah tidak terdaftar', async () => {
+    pushModel.listAllPushDevices.mockResolvedValue([{ userId: 10, token: 'unreg-token' }]);
+    respondWith(400, {
+      error: {
+        code: 400,
+        status: 'NOT_FOUND',
+        message: 'Requested entity was not found.',
+        details: [
+          {
+            '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+            errorCode: 'UNREGISTERED',
+          },
+        ],
+      },
+    });
+
+    await notifyPromoBroadcast({ title: 'Promo', message: 'Isi' });
+
+    expect(pushModel.unregisterPushDevice).toHaveBeenCalledWith(10, 'unreg-token');
+  });
+});
+
+describe('metadata deduplikasi push', () => {
+  it('promo memakai eventId stabil dan collapse key', async () => {
+    pushModel.listAllPushDevices.mockResolvedValue([{ userId: 10, token: 'token-a' }]);
+    respondWith(200, { name: 'projects/test-project/messages/1' });
+
+    await notifyPromoBroadcast({
+      title: 'Promo baru: Hemat',
+      message: 'Diskon 20%.',
+      eventId: 'promo-7-2026-11-23-2026-11-30',
+    });
+
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
+    expect(payload.message.data).toEqual({
+      type: 'promo',
+      eventId: 'promo-7-2026-11-23-2026-11-30',
+    });
+    expect(payload.message.android.collapse_key).toBe('promo-7-2026-11-23-2026-11-30');
   });
 });

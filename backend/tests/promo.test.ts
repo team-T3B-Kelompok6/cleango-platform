@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 import jwt from 'jsonwebtoken';
@@ -19,8 +19,8 @@ const promoModel = vi.hoisted(() => ({
 const notificationModel = vi.hoisted(() => ({
   upsertPromoNotifications: vi.fn(),
 }));
-vi.mock('../src/model/promo.model.js', () => promoModel);
-vi.mock('../src/model/notification.model.js', () => notificationModel);
+vi.mock('../src/modules/promo/promo.model.js', () => promoModel);
+vi.mock('../src/modules/notifications/notification.model.js', () => notificationModel);
 
 import { createApp } from '../src/app.js';
 

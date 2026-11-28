@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getConnection: vi.fn(), push: vi.fn() }));
 vi.mock('../src/lib/db.js', () => ({ pool: { getConnection: mocks.getConnection } }));
 vi.mock('../src/lib/firebase-push.js', () => ({ notifyCustomerNotification: mocks.push }));
-import { syncBookingStatus } from '../src/model/cleaner-task.model.js';
+import { syncBookingStatus } from '../src/modules/cleaner-task/cleaner-task.model.js';
 
 let status: string;
 let payment: { method: string; status: string };
@@ -23,6 +23,13 @@ beforeEach(() => {
     commit: vi.fn(async () => { if (failCommit) throw new Error('commit failed'); committed = true; }),
     rollback: vi.fn(),
     release: vi.fn(() => { released = true; }),
+    // Drizzle transport. Params: userId, bookingId, promoId, type, title, message.
+    query: vi.fn(async (query: string | { sql: string; rowsAsArray?: boolean }, args: unknown[] = []) => {
+      const sql = typeof query === 'string' ? query : query.sql;
+      if (!/insert into `notifications`/i.test(sql)) throw new Error(`unexpected drizzle query: ${sql}`);
+      writes.push(sql);
+      return [{ insertId: ++nextId, affectedRows: 1 }, []];
+    }),
     execute: vi.fn(async (sql: string, args: unknown[] = []) => {
       if (sql.includes('FROM bookings')) return [[{ status, customerId: 4, code: 'BK-9', total: 1000 }]];
       if (sql.includes('FROM payments')) return [[payment]];
@@ -37,7 +44,7 @@ beforeEach(() => {
 it('writes one durable order alert and sends after commit/release, repeated cleaner event is no-op', async () => {
   await syncBookingStatus(9, 'working');
   await syncBookingStatus(9, 'working');
-  expect(writes.filter((sql) => sql.includes('INSERT INTO notifications'))).toHaveLength(1);
+  expect(writes.filter((sql) => /insert into `notifications`/i.test(sql))).toHaveLength(1);
   expect(mocks.push).toHaveBeenCalledOnce();
   expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({ userId: 4, bookingId: 9, type: 'order' }));
 });
@@ -57,7 +64,7 @@ it('cash completion emits both completed and payment accepted once', async () =>
   status = 'in_progress'; payment = { method: 'cash', status: 'pending' };
   await syncBookingStatus(9, 'completed');
   await syncBookingStatus(9, 'completed');
-  expect(writes.filter((sql) => sql.includes('INSERT INTO notifications'))).toHaveLength(2);
+  expect(writes.filter((sql) => /insert into `notifications`/i.test(sql))).toHaveLength(2);
   expect(mocks.push).toHaveBeenCalledTimes(2);
   expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({ type: 'payment' }));
 });

@@ -57,7 +57,7 @@ suite('booking capacity and conflicts (RUN_DB_TESTS=1)', () => {
   });
 
   it('keeps at most three bookings per slot under parallel requests', async () => {
-    const { createBooking, BookingConflictError } = await import('../src/model/booking.model.js');
+    const { createBooking, BookingConflictError } = await import('../src/modules/booking/booking.model.js');
     for (let index = 1; index < 4; index += 1) {
       const [u] = await db.execute<ResultSetHeader>(
         `INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, 'x', 'customer')`,
@@ -102,7 +102,7 @@ suite('booking capacity and conflicts (RUN_DB_TESTS=1)', () => {
   });
 
   it('rolls back the booking when an address is not owned', async () => {
-    const { createBooking } = await import('../src/model/booking.model.js');
+    const { createBooking } = await import('../src/modules/booking/booking.model.js');
     const before = await db.query<RowDataPacket[]>(
       'SELECT COUNT(*) AS total FROM bookings WHERE scheduled_date = ?',
       [date],

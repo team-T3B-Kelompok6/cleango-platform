@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/db.js', () => ({ pool: { getConnection: vi.fn(), execute: vi.fn() } }));
-vi.mock('../src/lib/midtrans.js', () => ({ createSession: vi.fn(), readSession: vi.fn() }));
+vi.mock('../src/config/database.js', async () => {
+  const { drizzle } = await import('drizzle-orm/mysql2');
+  const { pool } = await import('../src/lib/db.js');
+  return { db: drizzle(pool), database: drizzle(pool) };
+});
+vi.mock('../src/modules/payment/midtrans.js', () => ({ createSession: vi.fn(), readSession: vi.fn() }));
 vi.mock('../src/config/env.js', () => ({ getEnv: vi.fn() }));
 vi.mock('../src/lib/firebase-push.js', () => ({ notifyCustomerNotification: vi.fn().mockResolvedValue(undefined) }));
 
@@ -9,8 +14,8 @@ import { pool } from '../src/lib/db.js';
 import { notifyCustomerNotification } from '../src/lib/firebase-push.js';
 import { AppError } from '../src/lib/AppError.js';
 import { getEnv } from '../src/config/env.js';
-import { createSession as createMidtransSession, readSession as readMidtransSession } from '../src/lib/midtrans.js';
-import { applyPaymentEvent, applyMidtransSessionEvent, startBookingPayment } from '../src/model/payment.model.js';
+import { createSession as createMidtransSession, readSession as readMidtransSession } from '../src/modules/payment/midtrans.js';
+import { applyPaymentEvent, applyMidtransSessionEvent, startBookingPayment } from '../src/modules/payment/payment.model.js';
 
 type Row = Record<string, unknown>;
 let booking: Row | undefined;
@@ -47,7 +52,9 @@ async function execute(sql: string, values: unknown[] = []) {
     return [{ insertId: 31 }, []];
   }
   if (sql.startsWith('INSERT INTO payments')) {
-    payment = { id: 7, method: values[1], amount: values[2], status: 'pending', gateway_reference: values[3] };
+    payment = sql.includes("VALUES (?, 'cash'")
+      ? { id: 7, method: 'cash', amount: values[1], status: 'pending', gateway_reference: null }
+      : { id: 7, method: values[1], amount: values[2], status: 'pending', gateway_reference: values[3] };
   }
   if (sql.startsWith('UPDATE payment_sessions')) {
     if (sql.includes("status = 'unknown'")) {
@@ -59,11 +66,31 @@ async function execute(sql: string, values: unknown[] = []) {
   if (sql.startsWith('UPDATE payments')) payment!.status = values[0];
   if (sql.startsWith("UPDATE bookings SET status = 'confirmed'") && booking?.status === 'awaiting_payment') booking.status = 'confirmed';
   if (sql.startsWith('UPDATE promo_usages')) redemptions++;
-  if (sql.startsWith('INSERT INTO notifications')) {
-    notifications++;
-    return [{ insertId: 88, affectedRows: 1 }, []];
-  }
   return [{ affectedRows: 1 }, []];
+}
+
+async function query(options: { sql: string; rowsAsArray?: boolean }, values: unknown[] = []) {
+  expect(inTransaction).toBe(true);
+  expect(options.sql).toMatch(/^insert into `notifications` /);
+  expect(options.rowsAsArray).not.toBe(true);
+  if (values[4] === 'Pesanan dikonfirmasi') {
+    expect(values).toEqual([4, 9, null, 'order', 'Pesanan dikonfirmasi', 'Mohon tunggu pemilihan petugas.']);
+  } else if (values[4] === 'Menunggu Pembayaran') {
+    expect(values).toEqual([4, 9, null, 'order', 'Menunggu Pembayaran', 'Selesaikan pembayaran sebelum batas waktu agar pesanan dapat dikonfirmasi.']);
+  } else if (values[4] === 'Pembayaran kedaluwarsa') {
+    expect(values).toEqual([
+      4, 9, null, 'payment', 'Pembayaran kedaluwarsa',
+      'Batas pembayaran pesanan BK-9 telah berakhir.',
+    ]);
+  } else {
+    expect(values).toEqual([
+      4, 9, null, 'payment', 'Pembayaran diterima',
+      'Pembayaran untuk pesanan BK-9 sudah diterima.',
+    ]);
+  }
+  statements.push(options.sql);
+  notifications++;
+  return [{ insertId: 88, affectedRows: 1 }, []];
 }
 
 beforeEach(() => {
@@ -84,6 +111,7 @@ beforeEach(() => {
     rollback: vi.fn(async () => { inTransaction = false; }),
     release: vi.fn(),
     execute,
+    query,
   }) as never);
   vi.mocked(createMidtransSession).mockImplementation(async (input) => {
     expect(inTransaction).toBe(false);
@@ -105,8 +133,13 @@ describe('durable provider reservations', () => {
     booking!.status = 'awaiting_payment';
     if (existing) payment = { id: 7, method: 'cash', status: 'pending', amount: 1200 };
     expect(await startBookingPayment(4, 9, 'cash')).toEqual({ ok: true, status: 'pending' });
+    expect(notifications).toBe(1);
+    expect(notifyCustomerNotification).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      title: 'Pesanan dikonfirmasi', message: 'Mohon tunggu pemilihan petugas.',
+    }));
+    expect(await startBookingPayment(4, 9, 'cash')).toEqual({ ok: true, status: 'pending' });
+    expect(notifications).toBe(1);
     expect(booking?.status).toBe('confirmed');
-    expect(notifications).toBe(0);
   });
   it.each(['awaiting_payment', 'cancelled', 'completed'])('paid settlement only confirms awaiting state, not %s terminal state', async (initial) => {
     seed();
@@ -221,6 +254,7 @@ describe('durable provider reservations', () => {
     vi.mocked(readMidtransSession).mockImplementation(async () => { expect(inTransaction).toBe(false); return remote('EXPIRED'); });
     expect(await startBookingPayment(4, 9, 'qris')).toMatchObject({ ok: true, status: 'expired', checkoutUrl: null });
     expect(payment?.status).toBe('expired');
+    expect(notifications).toBe(1);
     expect(await startBookingPayment(4, 9, 'qris')).toMatchObject({ ok: true, status: 'pending' });
     expect(payment?.gateway_reference).toMatch(/^mid-/);
   });
@@ -281,6 +315,23 @@ describe('durable provider reservations', () => {
 });
 
 describe('verified session settlement', () => {
+  it('rolls back without push when settlement commit fails', async () => {
+    seed();
+    const connection = await pool.getConnection();
+    const rollback = vi.fn(async () => { inTransaction = false; });
+    const release = vi.fn();
+    vi.mocked(pool.getConnection).mockResolvedValueOnce({ ...connection,
+      commit: vi.fn(async () => { throw new Error('commit failed'); }),
+      rollback,
+      release,
+    } as never);
+    await expect(applyMidtransSessionEvent(event)).rejects.toThrow('commit failed');
+    expect(notifications).toBe(1);
+    expect(rollback).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(notifyCustomerNotification).not.toHaveBeenCalled();
+  });
+
   it('settles Midtrans completion idempotently and rejects cross-provider events', async () => {
     session = { id: 31, booking_id: 9, reference_id: 'mid-test', session_id: 'mid-test', method: 'qris', amount: '1200.00',
       checkout_url: 'https://app.sandbox.midtrans.com/snap/test', expires_at: null, status: 'active' };

@@ -1,0 +1,114 @@
+import { database } from '../config/database.js';
+import { createStaffRepository } from '../repositories/staff.repository.js';
+import type {
+  Staff,
+  StaffDatabaseStatus,
+  StaffInput,
+  StaffRecord,
+  StaffStatus,
+  StaffWriteFields,
+} from '../types/staff.js';
+
+const repository = createStaffRepository(database);
+
+function apiStatus(row: StaffRecord): StaffStatus {
+  if (!row.active) return 'Nonaktif';
+  if (row.databaseStatus === 'available') return 'Tersedia';
+  if (row.databaseStatus === 'busy') return 'Bertugas';
+  return 'Masa Training';
+}
+
+function databaseStatus(status: StaffStatus): {
+  status: StaffDatabaseStatus;
+  active: boolean;
+} {
+  if (status === 'Tersedia') return { status: 'available', active: true };
+  if (status === 'Bertugas') return { status: 'busy', active: true };
+  if (status === 'Masa Training') return { status: 'offline', active: true };
+  return { status: 'offline', active: false };
+}
+
+function parseSkills(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapStaff(row: StaffRecord): Staff {
+  return {
+    id: String(row.id),
+    name: row.name,
+    phone: row.phone,
+    area: row.area,
+    photoUrl: row.photoUrl ?? null,
+    trainerId: row.trainerId == null ? null : String(row.trainerId),
+    trainerName: row.trainerName ?? null,
+    mentorMaterials: parseSkills(row.trainerSkills),
+    skills: parseSkills(row.skills),
+    status: apiStatus(row),
+    completedBookings: Number(row.completedBookings ?? 0),
+  };
+}
+
+function writeFields(input: Partial<StaffInput>): StaffWriteFields {
+  const fields: StaffWriteFields = {};
+  if (input.name !== undefined) fields.name = input.name;
+  if (input.phone !== undefined) fields.phone = input.phone;
+  if (input.area !== undefined) fields.area = input.area;
+  if (input.photoUrl !== undefined) fields.photoUrl = input.photoUrl;
+  if (input.trainerId !== undefined) fields.trainerId = input.trainerId;
+  if (input.skills !== undefined) fields.skills = JSON.stringify(input.skills);
+  if (input.status !== undefined) {
+    const mapped = databaseStatus(input.status);
+    fields.status = mapped.status;
+    fields.isActive = mapped.active;
+  }
+  return fields;
+}
+
+export async function listStaff(): Promise<Staff[]> {
+  const rows = await repository.list();
+  return rows.map(mapStaff);
+}
+
+export async function findStaff(id: number): Promise<Staff | null> {
+  const row = await repository.findById(id);
+  return row ? mapStaff(row) : null;
+}
+
+export async function insertStaff(input: StaffInput): Promise<Staff> {
+  const mapped = databaseStatus(input.status);
+  const id = await repository.insert({
+    name: input.name,
+    phone: input.phone,
+    area: input.area,
+    photoUrl: input.photoUrl ?? null,
+    trainerId: input.trainerId ?? null,
+    skills: JSON.stringify(input.skills ?? []),
+    status: mapped.status,
+    isActive: mapped.active,
+  });
+  const staff = await findStaff(id);
+  if (!staff) throw new Error('Petugas gagal dibaca setelah dibuat');
+  return staff;
+}
+
+export async function updateStaffById(
+  id: number,
+  input: Partial<StaffInput>,
+): Promise<Staff | null> {
+  const fields = writeFields(input);
+  const updated = await repository.updateById(id, fields);
+  if (!updated) return null;
+  return findStaff(id);
+}
+
+export async function deleteStaffById(id: number): Promise<boolean> {
+  return repository.deleteById(id);
+}

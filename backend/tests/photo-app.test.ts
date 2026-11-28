@@ -14,11 +14,11 @@ vi.mock('../src/config/env.js', async (original) => {
     }),
   };
 });
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
-vi.mock('../src/lib/groq-vision.js', () => ({ analyzeWithGroq: state.vision }));
+vi.mock('../src/modules/chatbot/groq-vision.js', () => ({ analyzeWithGroq: state.vision }));
 const catalogQuery = vi.hoisted(() =>
   vi.fn(() => {
     throw new Error('Photo analysis must not query catalog');

@@ -19,8 +19,8 @@ const orderModel = vi.hoisted(() => ({
 }));
 const db = vi.hoisted(() => ({ pool: { query: vi.fn(), execute: vi.fn() } }));
 
-vi.mock('../src/model/order.model.js', () => orderModel);
-vi.mock('../src/model/user.model.js', () => ({
+vi.mock('../src/modules/order/order.model.js', () => orderModel);
+vi.mock('../src/modules/auth/user.model.js', () => ({
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 vi.mock('../src/lib/db.js', () => db);

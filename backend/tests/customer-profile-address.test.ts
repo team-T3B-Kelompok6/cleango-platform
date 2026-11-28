@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-const userModel = vi.hoisted(() => ({
+const userRepository = vi.hoisted(() => ({
   isTokenRevoked: vi.fn().mockResolvedValue(false),
   findUserByEmail: vi.fn(), findUserById: vi.fn(), findUserByPhone: vi.fn(),
-  insertCustomer: vi.fn(), findOrCreateSocialCustomer: vi.fn(),
+  findUsersByNormalizedPhone: vi.fn().mockResolvedValue([]),
+  insertCustomer: vi.fn(), insertSocialCustomer: vi.fn(),
   updateUserPassword: vi.fn(), updateUserProfile: vi.fn(),
 }));
 const addressModel = vi.hoisted(() => ({
@@ -18,8 +19,8 @@ const imageStorage = vi.hoisted(() => ({
   removeStoredFile: vi.fn(),
   storedPathFromUrl: vi.fn(),
 }));
-vi.mock('../src/model/user.model.js', () => userModel);
-vi.mock('../src/model/address.model.js', () => addressModel);
+vi.mock('../src/repositories/user.repository.js', () => userRepository);
+vi.mock('../src/modules/customer/address.model.js', () => addressModel);
 vi.mock('../src/lib/image-storage.js', () => imageStorage);
 
 import { createApp } from '../src/app.js';
@@ -30,9 +31,13 @@ const customerToken = createAccessToken({ id: 10, email: 'c@e.com', role: 'custo
 const adminToken = createAccessToken({ id: 1, email: 'a@e.com', role: 'admin' } as never);
 
 beforeEach(() => {
-  userModel.findUserById.mockReset();
-  userModel.findUserByEmail.mockReset();
-  userModel.updateUserProfile.mockReset();
+  userRepository.isTokenRevoked.mockReset().mockResolvedValue(false);
+  userRepository.findUserById.mockReset();
+  userRepository.findUserByEmail.mockReset();
+  userRepository.findUserByPhone.mockReset();
+  userRepository.findUsersByNormalizedPhone.mockReset().mockResolvedValue([]);
+  userRepository.updateUserPassword.mockReset();
+  userRepository.updateUserProfile.mockReset();
   Object.values(addressModel).forEach((m: unknown) => { if (m && typeof (m as { mockReset?: unknown }).mockReset === 'function') (m as ReturnType<typeof vi.fn>).mockReset(); });
   addressModel.countAddressesByUser.mockResolvedValue(0);
   addressModel.findAddressesByUser.mockResolvedValue([]);
@@ -40,8 +45,8 @@ beforeEach(() => {
   addressModel.insertAddress.mockResolvedValue({ id: 1, label: 'Rumah', isPrimary: true });
   addressModel.updateAddressById.mockResolvedValue({ id: 1, label: 'Kantor' });
   addressModel.deleteAddressById.mockResolvedValue(true);
-  userModel.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '0812', role: 'customer', passwordHash: 'x', isActive: true, createdAt: new Date(), updatedAt: new Date() });
-  userModel.updateUserProfile.mockImplementation(async (_id: number, patch: Record<string, string>) => ({ id: 10, name: patch.name ?? 'C', email: patch.email ?? 'c@e.com', phone: patch.phone ?? '0812', avatarUrl: patch.avatarUrl ?? null, role: 'customer' }));
+  userRepository.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '081234567890', role: 'customer', passwordHash: 'x', isActive: true, createdAt: new Date(), updatedAt: new Date() });
+  userRepository.updateUserProfile.mockImplementation(async (_id: number, patch: Record<string, string>) => ({ id: 10, name: patch.name ?? 'C', email: patch.email ?? 'c@e.com', phone: patch.phone ?? '081234567890', gender: null, birthDate: null, avatarUrl: patch.avatarUrl ?? null, role: 'customer', isActive: true, createdAt: new Date(), updatedAt: new Date() }));
   imageStorage.saveImage.mockReset();
   imageStorage.removeStoredFile.mockReset();
   imageStorage.storedPathFromUrl.mockReset();
@@ -59,24 +64,24 @@ describe('customer profile', () => {
   it('patches profile', async () => { expect((await request(app).patch('/api/customer/profile').set('Authorization', `Bearer ${customerToken}`).send({ name: 'Baru' })).status).toBe(200); });
   it('rejects role change', async () => { expect((await request(app).patch('/api/customer/profile').set('Authorization', `Bearer ${customerToken}`).send({ role: 'admin' })).status).toBe(400); });
   it('uploads a profile photo and removes the previous file', async () => {
-    userModel.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '0812', avatarUrl: '/uploads/avatars/old.png', role: 'customer', passwordHash: 'x', isActive: true });
+    userRepository.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '0812', avatarUrl: '/uploads/avatars/old.png', role: 'customer', passwordHash: 'x', isActive: true });
     const response = await request(app)
       .post('/api/customer/profile/photo')
       .set('Authorization', `Bearer ${customerToken}`)
       .set('Content-Type', 'image/png')
       .send(Buffer.from([1, 2, 3]));
     expect(response.status).toBe(201);
-    expect(userModel.updateUserProfile).toHaveBeenCalledWith(10, {
+    expect(userRepository.updateUserProfile).toHaveBeenCalledWith(10, {
       avatarUrl: '/uploads/avatars/a.png',
     });
     expect(imageStorage.removeStoredFile).toHaveBeenCalledWith('/tmp/old.png');
   });
 
   it('changes password with current password', async () => {
-    userModel.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '0812', role: 'customer', passwordHash: '$2b$12$LQv3c1yqBWbYwQy3w5QvQOe7j6j7g3h6W8VQW8VQW8VQW8VQW8VQW', isActive: true });
+    userRepository.findUserById.mockResolvedValue({ id: 10, name: 'C', email: 'c@e.com', phone: '0812', role: 'customer', passwordHash: '$2b$12$LQv3c1yqBWbYwQy3w5QvQOe7j6j7g3h6W8VQW8VQW8VQW8VQW8VQW', isActive: true });
     const response = await request(app).patch('/api/customer/profile/password').set('Authorization', `Bearer ${customerToken}`).send({ currentPassword: 'wrong', newPassword: 'new-password' });
     expect(response.status).toBe(401);
-    expect(userModel.updateUserPassword).not.toHaveBeenCalled();
+    expect(userRepository.updateUserPassword).not.toHaveBeenCalled();
   });
   it('rejects short new password', async () => {
     const response = await request(app).patch('/api/customer/profile/password').set('Authorization', `Bearer ${customerToken}`).send({ currentPassword: 'current', newPassword: '1234567' });

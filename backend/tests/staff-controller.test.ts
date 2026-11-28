@@ -3,7 +3,7 @@ import request from 'supertest';
 import { createAccessToken } from '../src/lib/jwt.js';
 import { createApp } from '../src/app.js';
 
-vi.mock('../src/model/user.model.js', () => ({
+vi.mock('../src/modules/auth/user.model.js', () => ({
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
@@ -16,12 +16,12 @@ const staffModel = vi.hoisted(() => ({
   updateStaffById: vi.fn(),
   deleteStaffById: vi.fn(),
 }));
-vi.mock('../src/model/staff.model.js', () => staffModel);
+vi.mock('../src/modules/staff/staff.model.js', () => staffModel);
 
 const serviceModel = vi.hoisted(() => ({
   findServices: vi.fn(),
 }));
-vi.mock('../src/model/service.model.js', () => serviceModel);
+vi.mock('../src/modules/catalog/service.model.js', () => serviceModel);
 
 const app = createApp();
 const adminToken = createAccessToken({
@@ -83,7 +83,7 @@ describe('staff controller: authentication + authorization', () => {
   });
 
   it('rejects a revoked session token as SESSION_REVOKED', async () => {
-    const { isTokenRevoked } = await import('../src/model/user.model.js');
+    const { isTokenRevoked } = await import('../src/modules/auth/user.model.js');
     isTokenRevoked.mockResolvedValueOnce(true);
     const res = await request(app).get('/api/staff').set(authHeader);
     expect(res.status).toBe(401);
@@ -91,7 +91,7 @@ describe('staff controller: authentication + authorization', () => {
   });
 
   it('503s when the revocation check itself fails', async () => {
-    const { isTokenRevoked } = await import('../src/model/user.model.js');
+    const { isTokenRevoked } = await import('../src/modules/auth/user.model.js');
     isTokenRevoked.mockRejectedValueOnce(new Error('db down'));
     const res = await request(app).get('/api/staff').set(authHeader);
     expect(res.status).toBe(503);

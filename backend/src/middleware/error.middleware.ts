@@ -1,13 +1,52 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { AppError } from '../lib/AppError.js';
 
-interface DatabaseError {
+interface CausedError {
   code?: string;
+  cause?: unknown;
 }
 
-interface BodyParserError {
-  type?: string;
-  status?: number;
+const LEGACY_DATABASE_CODES = new Set([
+  'ER_DUP_ENTRY',
+  'ER_NO_REFERENCED_ROW_2',
+  'ER_ROW_IS_REFERENCED_2',
+]);
+
+const MAX_CAUSE_DEPTH = 8;
+
+function findLegacyDatabaseCode(error: unknown): string | null {
+  const seen = new WeakSet<object>();
+  let current: unknown = error;
+
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
+    if (current === null || typeof current !== 'object') break;
+    if (seen.has(current as object)) break;
+    seen.add(current as object);
+
+    const carrier = current as CausedError;
+    if (carrier.code !== undefined && LEGACY_DATABASE_CODES.has(carrier.code)) {
+      return carrier.code;
+    }
+    current = carrier.cause;
+  }
+
+  return null;
+}
+
+function logError(error: unknown): void {
+  // Metadata aman saja: tanpa message/cause/query/parameter.
+  const carrier: CausedError & { name?: string } =
+    error !== null && typeof error === 'object'
+      ? (error as CausedError & { name?: string })
+      : {};
+  console.error(
+    'unhandled error',
+    JSON.stringify({
+      name: carrier.name,
+      code: carrier.code,
+      legacyCode: findLegacyDatabaseCode(error),
+    }),
+  );
 }
 
 export const notFoundHandler: RequestHandler = (_request, response) => {
@@ -29,7 +68,7 @@ export const globalErrorHandler: ErrorRequestHandler = (
     return;
   }
 
-  const bodyError = error as BodyParserError;
+  const bodyError = error as { type?: string; status?: number };
   if (bodyError.type === 'entity.too.large') {
     response.status(413).json({ message: 'Ukuran data melebihi batas' });
     return;
@@ -39,24 +78,24 @@ export const globalErrorHandler: ErrorRequestHandler = (
     return;
   }
 
-  const databaseError = error as DatabaseError;
-  if (databaseError.code === 'ER_DUP_ENTRY') {
+  const legacyCode = findLegacyDatabaseCode(error);
+  if (legacyCode === 'ER_DUP_ENTRY') {
     response
       .status(400)
       .json({ message: 'Data dengan nilai tersebut sudah tersedia' });
     return;
   }
-  if (databaseError.code === 'ER_NO_REFERENCED_ROW_2') {
+  if (legacyCode === 'ER_NO_REFERENCED_ROW_2') {
     response.status(400).json({ message: 'Data referensi tidak ditemukan' });
     return;
   }
-  if (databaseError.code === 'ER_ROW_IS_REFERENCED_2') {
+  if (legacyCode === 'ER_ROW_IS_REFERENCED_2') {
     response
       .status(409)
       .json({ message: 'Data masih digunakan dan tidak dapat dihapus' });
     return;
   }
 
-  console.error(error);
+  logError(error);
   response.status(500).json({ message: 'Terjadi kesalahan pada server' });
 };

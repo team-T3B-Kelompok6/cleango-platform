@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../lib/AppError.js';
 import { verifyAccessToken } from '../lib/jwt.js';
-import { isTokenRevoked } from '../model/user.model.js';
+import { isTokenRevoked } from '../modules/auth/user.model.js';
 
 export async function authenticate(
   request: Request,

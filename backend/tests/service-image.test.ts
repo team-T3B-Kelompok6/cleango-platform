@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
@@ -12,7 +12,7 @@ const serviceModel = vi.hoisted(() => ({
   insertPlatformService: vi.fn(),
   updatePlatformService: vi.fn(),
 }));
-vi.mock('../src/model/platform-service.model.js', () => serviceModel);
+vi.mock('../src/modules/catalog/platform-service.model.js', () => serviceModel);
 
 import { createApp } from '../src/app.js';
 import { createAccessToken } from '../src/lib/jwt.js';

@@ -2,12 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
 
 suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', () => {
   let db: mysql.Connection;
+  let qaVerified = false;
   let customerId = 0;
   let adminId = 0;
   let cleanerId = 0;
@@ -19,13 +21,14 @@ suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', (
   let tokenHash = '';
 
   beforeAll(async () => {
-    db = await mysql.createConnection({
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: 'cleango',
-    });
+    db = await mysql.createConnection(readQaConfig());
+    await assertQaInstance(db);
+    qaVerified = true;
+    const [seedAdmins] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
+    );
+    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
+    adminId = Number(seedAdmins[0]!.id);
     const stamp = Date.now();
     accountPhone = `62812${String(stamp).slice(-7)}`;
     const [customer] = await db.execute<ResultSetHeader>(
@@ -34,12 +37,6 @@ suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', (
       [`uji-task-recipient-${stamp}@test.local`, accountPhone],
     );
     customerId = Number(customer.insertId);
-    const [admin] = await db.execute<ResultSetHeader>(
-      `INSERT INTO users (name, email, password_hash, role, is_active)
-       VALUES ('uji-task-admin', ?, 'x', 'admin', TRUE)`,
-      [`uji-task-admin-${stamp}@test.local`],
-    );
-    adminId = Number(admin.insertId);
     const [address] = await db.execute<ResultSetHeader>(
       `INSERT INTO addresses
          (user_id, label, recipient_name, recipient_phone, street_address, city, province, is_primary)
@@ -75,7 +72,7 @@ suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', (
       [`TR${stamp}`, customerId, serviceId, addressId],
     );
     bookingId = Number(booking.insertId);
-    const { hashToken } = await import('../src/model/cleaner-task.model.js');
+    const { hashToken } = await import('../src/modules/cleaner-task/cleaner-task.model.js');
     tokenHash = hashToken(token);
     await db.execute(
       `INSERT INTO cleaner_assignments
@@ -86,22 +83,23 @@ suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', (
   });
 
   afterAll(async () => {
-    if (db) {
+    try {
+    if (qaVerified) {
       if (bookingId)
         await db.execute('DELETE FROM cleaner_assignments WHERE booking_id = ?', [bookingId]);
       if (bookingId) await db.execute('DELETE FROM bookings WHERE id = ?', [bookingId]);
       if (addressId) await db.execute('DELETE FROM addresses WHERE id = ?', [addressId]);
       if (serviceId) await db.execute('DELETE FROM services WHERE id = ?', [serviceId]);
       if (cleanerId) await db.execute('DELETE FROM cleaners WHERE id = ?', [cleanerId]);
-      if (customerId || adminId)
-        await db.query('DELETE FROM users WHERE id IN (?)', [[customerId, adminId]]);
-      await db.end();
+      if (customerId)
+        await db.execute("DELETE FROM users WHERE id = ? AND role = 'customer'", [customerId]);
     }
+    } finally { if (db) await db.end(); }
   });
 
   it('uses the selected address recipient and a clean address', async () => {
     const { findAssignmentByTokenHash } = await import(
-      '../src/model/cleaner-task.model.js'
+      '../src/modules/cleaner-task/cleaner-task.model.js'
     );
     const row = await findAssignmentByTokenHash(tokenHash);
     expect(row?.customerName).toBe('Timothy');
@@ -117,7 +115,7 @@ suite('cleaner task recipient identity against the database (RUN_DB_TESTS=1)', (
       [addressId],
     );
     const { findAssignmentByTokenHash } = await import(
-      '../src/model/cleaner-task.model.js'
+      '../src/modules/cleaner-task/cleaner-task.model.js'
     );
     const row = await findAssignmentByTokenHash(tokenHash);
     expect(row?.customerName).toBe('Bintang Putra');

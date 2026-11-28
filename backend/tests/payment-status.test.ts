@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canTransitionPayment } from '../src/lib/payment-status.js';
+import { canTransitionPayment } from '../src/modules/payment/payment-status.js';
 
 describe('payment status transitions', () => {
   it('allows pending to settle once', () => {

@@ -63,7 +63,7 @@ export async function getCustomerBooking(
     let booking = await findCustomerBooking(userId, bookingId);
     if (!booking) throw new AppError(404, 'Pesanan tidak ditemukan.');
     if (
-      booking.paymentStatus !== 'paid' &&
+      !['paid', 'refunded'].includes(booking.paymentStatus ?? '') &&
       booking.paymentMethod &&
       booking.paymentMethod !== 'cash'
     ) {

@@ -5,7 +5,7 @@ vi.mock('../src/config/env.js', () => ({
     CHATBOT_VISION_MODEL: 'qwen/qwen3.8-27b',
   }),
 }));
-import { analyzeWithGroq } from '../src/lib/groq-vision.js';
+import { analyzeWithGroq } from '../src/modules/chatbot/groq-vision.js';
 afterEach(() => vi.unstubAllGlobals());
 const completion = (content: string) =>
   new Response(JSON.stringify({ choices: [{ message: { content } }] }));

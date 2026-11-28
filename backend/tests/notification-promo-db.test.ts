@@ -2,13 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
-import type { Promo } from '../src/model/promo.model.js';
+import type { Promo } from '../src/modules/promo/promo.model.js';
+import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
 
 suite('promo notifications and retention against the database (RUN_DB_TESTS=1)', () => {
   let db: mysql.Connection;
+  let qaVerified = false;
   let activeCustomer = 0;
   let inactiveCustomer = 0;
   let adminId = 0;
@@ -16,13 +18,14 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
   let expiredPromo = 0;
 
   beforeAll(async () => {
-    db = await mysql.createConnection({
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: 'cleango',
-    });
+    db = await mysql.createConnection(readQaConfig());
+    await assertQaInstance(db);
+    qaVerified = true;
+    const [seedAdmins] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
+    );
+    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
+    adminId = Number(seedAdmins[0]!.id);
     const stamp = Date.now();
     const [active] = await db.execute<ResultSetHeader>(
       `INSERT INTO users (name, email, password_hash, role, is_active)
@@ -36,12 +39,6 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
       [`uji-promo-inactive-${stamp}@test.local`],
     );
     inactiveCustomer = Number(inactive.insertId);
-    const [admin] = await db.execute<ResultSetHeader>(
-      `INSERT INTO users (name, email, password_hash, role, is_active)
-       VALUES ('uji-promo-admin', ?, 'x', 'admin', TRUE)`,
-      [`uji-promo-admin-${stamp}@test.local`],
-    );
-    adminId = Number(admin.insertId);
 
     const [current] = await db.execute<ResultSetHeader>(
       `INSERT INTO promos
@@ -66,21 +63,21 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
   });
 
   afterAll(async () => {
-    if (db) {
+    try {
+    if (qaVerified) {
       await db.query('DELETE FROM notifications WHERE promo_id IN (?)', [
         [currentPromo, expiredPromo],
       ]);
       await db.query('DELETE FROM notifications WHERE recipient_user_id IN (?)', [
-        [activeCustomer, inactiveCustomer, adminId],
+        [activeCustomer, inactiveCustomer],
       ]);
       await db.query('DELETE FROM promos WHERE id IN (?)', [
         [currentPromo, expiredPromo],
       ]);
-      await db.query('DELETE FROM users WHERE id IN (?)', [
-        [activeCustomer, inactiveCustomer, adminId],
-      ]);
-      await db.end();
+      const customerIds = [activeCustomer, inactiveCustomer].filter((id) => id > 0);
+      if (customerIds.length) await db.query("DELETE FROM users WHERE id IN (?) AND role = 'customer'", [customerIds]);
     }
+    } finally { if (db) await db.end(); }
   });
 
   function promo(id: number, name: string, code: string): Promo {
@@ -105,7 +102,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
 
   it('notifies only active customers and hides expired promo notifications', async () => {
     const { upsertPromoNotifications, listNotifications, countUnreadNotifications } =
-      await import('../src/model/notification.model.js');
+      await import('../src/modules/notifications/notification.model.js');
 
     await upsertPromoNotifications(promo(currentPromo, 'Promo Aktif', 'AKTIF'));
     await upsertPromoNotifications(promo(expiredPromo, 'Promo Lama', 'LAMA'));
@@ -122,7 +119,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
 
   it('does not duplicate notifications when the same promo is broadcast again', async () => {
     const { upsertPromoNotifications, listNotifications } = await import(
-      '../src/model/notification.model.js'
+      '../src/modules/notifications/notification.model.js'
     );
     await upsertPromoNotifications(promo(currentPromo, 'Promo Aktif', 'AKTIF'));
     const rows = await listNotifications(activeCustomer);
@@ -131,7 +128,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
 
   it('deletes notifications older than one month', async () => {
     const { purgeOldNotifications, listNotifications } = await import(
-      '../src/model/notification.model.js'
+      '../src/modules/notifications/notification.model.js'
     );
     await db.execute(
       `INSERT INTO notifications

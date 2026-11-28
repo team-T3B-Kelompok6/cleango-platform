@@ -1,5 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { getEnv } from '../config/env.js';
+import { missingInfobipConfiguration, recordWhatsAppOtpDiagnostic } from './whatsapp-otp-diagnostic.js';
+import { renderPasswordResetEmail } from './password-reset-email.js';
 
 export type OtpChannel = 'whatsapp' | 'email';
 
@@ -22,7 +24,7 @@ export function verifyOtpCode(code: string, expectedHash: string): boolean {
 export function normalizeWhatsAppNumber(phone: string): string {
   let cleaned = phone.replace(/[^0-9]/g, '');
   if (cleaned.startsWith('0')) cleaned = '62' + cleaned.slice(1);
-  return '+' + cleaned;
+  return cleaned;
 }
 
 export function maskDestination(channel: OtpChannel, destination: string): string {
@@ -40,67 +42,104 @@ function emailHtml(code: string, ttlMinutes: number): string {
   return `<p>Kode verifikasi CleanGo Anda:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px">${code}</p><p>Kode ini berlaku ${ttlMinutes} menit dan hanya digunakan sekali. Jangan bagikan kode ini kepada siapa pun.</p>`;
 }
 
-async function sendBrevoEmail(destination: string, code: string): Promise<void> {
+async function sendResendEmail(destination: string, code: string): Promise<void> {
   const env = getEnv();
-  if (!env.BREVO_API_KEY || !env.BREVO_FROM_EMAIL) {
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
     throw new Error('Provider email belum dikonfigurasi');
   }
-  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+  const response = await fetch('https://api.resend.com/v1/emails', {
     method: 'POST',
     headers: {
-      'api-key': env.BREVO_API_KEY,
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
       'Content-Type': 'application/json',
-      Accept: 'application/json',
     },
     body: JSON.stringify({
-      sender: { name: env.BREVO_FROM_NAME, email: env.BREVO_FROM_EMAIL },
-      to: [{ email: destination }],
+      from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
+      to: [destination],
       subject: 'Kode Verifikasi CleanGo',
-      htmlContent: emailHtml(code, Math.round(env.OTP_TTL_SECONDS / 60)),
-      textContent: `Kode verifikasi CleanGo Anda: ${code}`,
+      html: emailHtml(code, Math.round(env.OTP_TTL_SECONDS / 60)),
     }),
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    throw new Error(`Brevo menolak pengiriman (${response.status}) ${detail.slice(0, 200)}`);
+    throw new Error(`Resend menolak pengiriman (${response.status}) ${detail.slice(0, 200)}`);
   }
 }
 
-async function sendTwilioWhatsApp(destination: string, code: string): Promise<void> {
+async function sendInfobipWhatsApp(destination: string, code: string): Promise<void> {
   const env = getEnv();
-  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN || !env.TWILIO_WHATSAPP_FROM) {
-    throw new Error('Provider WhatsApp belum dikonfigurasi');
+  const missing = missingInfobipConfiguration(env);
+  const base = URL.canParse(env.INFOBIP_BASE_URL) ? new URL(env.INFOBIP_BASE_URL) : undefined;
+  const from = env.INFOBIP_WHATSAPP_SENDER.replace(/^\+/, '');
+  const validBase = base && base.protocol === 'https:' && /^(?:[a-z0-9-]+\.)?api\.infobip\.com$/i.test(base.hostname) &&
+    !base.username && !base.password && !base.port && base.pathname === '/' && !base.search && !base.hash;
+  if (missing.length || !validBase || !/^[1-9]\d{7,14}$/.test(from)) {
+    await recordWhatsAppOtpDiagnostic(env, 'local_config');
+    const issue = missing.length ? missing.join(', ') : 'validasi INFOBIP_BASE_URL atau INFOBIP_WHATSAPP_SENDER';
+    throw new Error('Infobip local_config: ' + issue);
   }
-  const from = normalizeWhatsAppNumber(env.TWILIO_WHATSAPP_FROM);
-  const to = normalizeWhatsAppNumber(destination);
-  const contentSid = env.TWILIO_CONTENT_SID;
-  const body = new URLSearchParams({
-    From: `whatsapp:${from}`,
-    To: `whatsapp:${to}`,
-    ...(contentSid
-      ? {
-          ContentSid: contentSid,
-          ContentVariables: JSON.stringify({ 1: 'CleanGo', 2: code }),
-        }
-      : {
-          Body: `Kode verifikasi CleanGo Anda: ${code}. Berlaku ${Math.round(env.OTP_TTL_SECONDS / 60)} menit dan hanya digunakan sekali.`,
-        }),
+
+  const body = JSON.stringify({
+    messages: [
+      {
+        from,
+        to: normalizeWhatsAppNumber(destination),
+        content: {
+          templateName: env.INFOBIP_OTP_TEMPLATE_NAME,
+          language: env.INFOBIP_OTP_TEMPLATE_LANGUAGE,
+          templateData: {
+            body: { placeholders: [code] },
+            buttons: [{ type: 'URL', parameter: code }],
+          },
+        },
+      },
+    ],
   });
-  const response = await fetch(
-    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(env.TWILIO_ACCOUNT_SID)}/Messages.json`,
-    {
+  let response: Response;
+  try {
+    response = await fetch(new URL('/whatsapp/1/message/template', base), {
       method: 'POST',
       headers: {
-        Authorization: `Basic ${Buffer.from(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: 'App ' + env.INFOBIP_API_KEY,
+        'Content-Type': 'application/json',
       },
-      body: body.toString(),
-    },
-  );
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`Twilio menolak pengiriman (${response.status}) ${detail.slice(0, 200)}`);
+      body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    await recordWhatsAppOtpDiagnostic(env, 'network');
+    throw new Error('Infobip network: pengiriman tidak mendapat respons.');
   }
+
+  if (!response.ok) {
+    await recordWhatsAppOtpDiagnostic(env, 'provider_http', { httpStatus: response.status });
+    throw new Error('Infobip provider_http: HTTP ' + response.status);
+  }
+
+  type MessageStatus = { groupName?: string; id?: number };
+  const receipt = await response.json().catch(() => undefined) as
+    | { status?: MessageStatus; messages?: { status?: MessageStatus }[] }
+    | undefined;
+  const status = Array.isArray(receipt?.messages)
+    ? receipt.messages.length === 1 ? receipt.messages[0]?.status : undefined
+    : receipt?.status;
+  const statusId = Number.isSafeInteger(status?.id) ? status?.id : undefined;
+  const metadata = {
+    httpStatus: response.status,
+    ...(statusId === undefined ? {} : { statusId }),
+  };
+
+  if (!status?.groupName) {
+    await recordWhatsAppOtpDiagnostic(env, 'provider_response', metadata);
+    throw new Error('Infobip provider_response: status pesan tidak ditemukan.');
+  }
+  if (status.groupName !== 'PENDING' && status.groupName !== 'DELIVERED') {
+    await recordWhatsAppOtpDiagnostic(env, 'provider_rejected', metadata);
+    throw new Error('Infobip provider_rejected: status pesan tidak diterima' +
+      (statusId === undefined ? '.' : ' (' + statusId + ').'));
+  }
+  await recordWhatsAppOtpDiagnostic(env, 'provider_accepted', metadata);
 }
 
 export async function sendOtpMessage(
@@ -108,6 +147,33 @@ export async function sendOtpMessage(
   destination: string,
   code: string,
 ): Promise<void> {
-  if (channel === 'email') await sendBrevoEmail(destination, code);
-  else await sendTwilioWhatsApp(destination, code);
+  if (channel === 'email') await sendResendEmail(destination, code);
+  else await sendInfobipWhatsApp(destination, code);
+}
+
+export async function sendResetLinkEmail(destination: string, resetUrl: string): Promise<void> {
+  const env = getEnv();
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
+    throw new Error('Provider email belum dikonfigurasi');
+  }
+  const ttlMinutes = Math.round(env.OTP_TTL_SECONDS / 60);
+  const { html, text } = renderPasswordResetEmail(resetUrl, ttlMinutes);
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
+      to: [destination],
+      subject: 'Atur ulang kata sandi CleanGo',
+      html,
+      text,
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Resend menolak pengiriman (${response.status}) ${detail.slice(0, 200)}`);
+  }
 }

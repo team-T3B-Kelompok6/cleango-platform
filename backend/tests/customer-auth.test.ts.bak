@@ -1,0 +1,662 @@
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const userRepository = vi.hoisted(() => ({
+  isTokenRevoked: vi.fn().mockResolvedValue(false),
+  findUserByEmail: vi.fn(),
+  findUserById: vi.fn(),
+  findUserByPhone: vi.fn(),
+  findUsersByNormalizedPhone: vi.fn().mockResolvedValue([]),
+  insertCustomer: vi.fn(),
+  insertSocialCustomer: vi.fn(),
+  updateUserPassword: vi.fn(),
+  updateUserProfile: vi.fn(),
+}));
+
+vi.mock('../src/repositories/user.repository.js', () => userRepository);
+// Controller contracts are isolated from the separate real request-budget tests.
+vi.mock('../src/middleware/password-reset-limit.middleware.js', () => ({
+  createPasswordResetLimit:
+    () => (_request: unknown, _response: unknown, next: () => void) =>
+      next(),
+}));
+
+const socialCustomer = vi.hoisted(() => ({
+  findOrCreateSocialCustomer: vi.fn(),
+}));
+
+vi.mock('../src/services/social-customer.service.js', () => socialCustomer);
+
+const passwordReset = vi.hoisted(() => ({
+  issuePasswordReset: vi.fn(),
+  findActiveOtp: vi.fn(),
+  cancelPasswordReset: vi.fn(),
+  completePasswordReset: vi.fn(),
+}));
+
+vi.mock('../src/repositories/password-reset.repository.js', async (original) => ({
+  ...(await original<typeof import('../src/repositories/password-reset.repository.js')>()),
+  ...passwordReset,
+}));
+
+vi.mock('../src/lib/password-reset-delivery.js', async (original) => ({
+  ...(await original<typeof import('../src/lib/password-reset-delivery.js')>()),
+  sendPasswordResetOtpEmail: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { createApp } from '../src/app.js';
+import { createAccessToken } from '../src/lib/jwt.js';
+import {
+  sendPasswordResetOtpEmail,
+} from '../src/lib/password-reset-delivery.js';
+import { createOTP, hashOTP, validOTP } from '../src/lib/password-reset-token.js';
+
+const app = createApp();
+let customerPasswordHash: string;
+
+beforeAll(async () => {
+  customerPasswordHash = await bcrypt.hash('321321', 4);
+});
+
+beforeEach(() => {
+  userRepository.findUserByEmail.mockReset();
+  userRepository.findUserById.mockReset();
+  userRepository.findUserByPhone.mockReset();
+  userRepository.findUsersByNormalizedPhone.mockReset().mockResolvedValue([]);
+  userRepository.insertCustomer.mockReset();
+  userRepository.insertSocialCustomer.mockReset();
+  userRepository.updateUserPassword.mockReset();
+  userRepository.updateUserProfile.mockReset();
+  userRepository.isTokenRevoked.mockReset();
+  userRepository.isTokenRevoked.mockResolvedValue(false);
+  socialCustomer.findOrCreateSocialCustomer.mockReset();
+  passwordReset.issuePasswordReset.mockReset();
+  passwordReset.findActiveOtp.mockReset();
+  passwordReset.cancelPasswordReset.mockReset();
+  passwordReset.completePasswordReset.mockReset();
+  vi.mocked(sendPasswordResetOtpEmail).mockReset().mockResolvedValue(undefined);
+});
+
+describe('customer authentication contract', () => {
+  it('allows customer login by Indonesian phone number', async () => {
+    userRepository.findUserByPhone.mockResolvedValue({
+      id: 10,
+      name: 'Pelanggan Setia',
+      email: 'pelanggan@cleango.id',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await request(app).post('/api/customer/auth/login').send({
+      phone: '081234567890',
+      password: '321321',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.message).toBe('Login berhasil');
+    expect(response.body.data.user.phone).toBe('081234567890');
+    expect(response.body.data.token).toBeDefined();
+  });
+
+  it('allows customer login by email', async () => {
+    userRepository.findUserByEmail.mockResolvedValue({
+      id: 10,
+      name: 'Pelanggan Email',
+      email: 'pelanggan@cleango.id',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await request(app).post('/api/customer/auth/login').send({
+      email: 'pelanggan@cleango.id',
+      password: '321321',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.user.email).toBe('pelanggan@cleango.id');
+  });
+
+  it('rejects admin credentials from logging into customer mobile endpoint', async () => {
+    userRepository.findUserByEmail.mockResolvedValue({
+      id: 1,
+      name: 'CleanGo Admin',
+      email: 'admin@cleango.id',
+      phone: null,
+      passwordHash: customerPasswordHash,
+      role: 'admin',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await request(app).post('/api/customer/auth/login').send({
+      email: 'admin@cleango.id',
+      password: '321321',
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe(
+      'Nomor telepon/email atau password salah',
+    );
+  });
+
+  it('requires phone number for customer registration', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/register')
+      .send({
+        name: 'User Baru',
+        email: 'baru@example.com',
+        password: 'Password123',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Nomor telepon wajib diisi');
+  });
+
+  it('rejects passwords shorter than 8 characters on registration', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/register')
+      .send({
+        name: 'User Baru',
+        phone: '081234567890',
+        password: '1234567',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Password minimal 8 karakter');
+  });
+
+  it('rejects passwords longer than 32 characters on registration', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/register')
+      .send({
+        name: 'User Baru',
+        phone: '081234567890',
+        password: 'a'.repeat(33),
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Password maksimal 32 karakter');
+  });
+
+  it('requires a valid channel on forgot-password', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: '081234567890',
+        channel: 'sms',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Kanal pemulihan harus email atau whatsapp.');
+  });
+
+  it('sends an OTP code via email, never an email link', async () => {
+    userRepository.findUserByEmail.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.issuePasswordReset.mockResolvedValue({
+      status: 'issued',
+      id: 2,
+    });
+
+    const response = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'customer@example.com',
+        channel: 'email',
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.channel).toBe('email');
+    expect(response.body.data.deliveryMode).toBe('otp');
+    const [destination, otp] = vi.mocked(sendPasswordResetOtpEmail).mock.calls[0]!;
+    expect(destination).toBe('customer@example.com');
+    expect(validOTP(otp)).toBe(true);
+    expect(passwordReset.issuePasswordReset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 10,
+        channel: 'email',
+        codeHash: expect.any(String),
+      }),
+      expect.any(Number),
+    );
+  });
+
+  it('returns the same generic response for registered and unregistered email', async () => {
+    const registered = {
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    userRepository.findUserByEmail.mockResolvedValueOnce(registered);
+    passwordReset.issuePasswordReset.mockResolvedValue({
+      status: 'issued',
+      id: 2,
+    });
+    const known = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'customer@example.com',
+        channel: 'email',
+      });
+
+    userRepository.findUserByEmail.mockResolvedValueOnce(null);
+    const unknown = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'ghost@example.com',
+        channel: 'email',
+      });
+
+    expect(known.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(unknown.body).toEqual(known.body);
+    expect(passwordReset.issuePasswordReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to issue a credential for inactive or admin accounts', async () => {
+    userRepository.findUserByEmail.mockResolvedValueOnce({
+      id: 1,
+      name: 'Admin',
+      email: 'admin@cleango.id',
+      phone: null,
+      passwordHash: customerPasswordHash,
+      role: 'admin',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const admin = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'admin@cleango.id',
+        channel: 'email',
+      });
+
+    userRepository.findUserByEmail.mockResolvedValueOnce({
+      id: 11,
+      name: 'Nonaktif',
+      email: 'nonaktif@example.com',
+      phone: '081234567891',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const inactive = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'nonaktif@example.com',
+        channel: 'email',
+      });
+
+    expect(admin.status).toBe(200);
+    expect(inactive.status).toBe(200);
+    expect(admin.body.message).toBe(
+      'Jika akun terdaftar, instruksi pemulihan telah dikirim.',
+    );
+    expect(passwordReset.issuePasswordReset).not.toHaveBeenCalled();
+    expect(sendPasswordResetOtpEmail).not.toHaveBeenCalled();
+  });
+
+  it('cancels the issued credential when the email provider fails', async () => {
+    userRepository.findUserByEmail.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.issuePasswordReset.mockResolvedValue({
+      status: 'issued',
+      id: 3,
+    });
+    vi.mocked(sendPasswordResetOtpEmail).mockRejectedValueOnce(
+      new Error('provider down'),
+    );
+
+    const response = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: 'customer@example.com',
+        channel: 'email',
+      });
+
+    expect(response.status).toBe(503);
+    expect(passwordReset.cancelPasswordReset).toHaveBeenCalledWith(3);
+  });
+
+  it('throttles resend within cooldown without sending again', async () => {
+    userRepository.findUsersByNormalizedPhone.mockResolvedValue([{ id: 10 }]);
+    userRepository.findUserById.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: customerPasswordHash,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    passwordReset.issuePasswordReset.mockResolvedValue({ status: 'throttled' });
+
+    const response = await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({
+        identifier: '081234567890',
+        channel: 'email',
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.message).toBe(
+      'Jika akun terdaftar, instruksi pemulihan telah dikirim.',
+    );
+  });
+
+  it('rejects the old WhatsApp channel and no longer exposes phone OTP redemption', async () => {
+    await request(app)
+      .post('/api/customer/auth/forgot-password')
+      .send({ identifier: '081234567890', channel: 'whatsapp' })
+      .expect(400);
+    await request(app)
+      .post('/api/customer/auth/reset-password')
+      .send({ identifier: '081234567890', otp: '123456' })
+      .expect(404);
+    expect(passwordReset.issuePasswordReset).not.toHaveBeenCalled();
+    expect(sendPasswordResetOtpEmail).not.toHaveBeenCalled();
+  });
+
+  it('rejects Google social login without an ID token', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/social-login')
+      .send({
+        provider: 'google',
+        email: 'pelanggan@gmail.com',
+        name: 'Pelanggan Google',
+      });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Google ID token wajib diisi');
+    expect(socialCustomer.findOrCreateSocialCustomer).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid Google ID tokens', async () => {
+    const previousClientId = process.env.GOOGLE_CLIENT_ID;
+    process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+    try {
+      const response = await request(app)
+        .post('/api/customer/auth/social-login')
+        .send({
+          provider: 'google',
+          email: 'pelanggan@gmail.com',
+          name: 'Pelanggan Google',
+          idToken: 'not-a-valid-google-token',
+        });
+
+      expect(response.status).toBe(401);
+      expect(socialCustomer.findOrCreateSocialCustomer).not.toHaveBeenCalled();
+    } finally {
+      if (previousClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = previousClientId;
+    }
+  });
+
+  it('rejects Facebook social login without an access token', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/social-login')
+      .send({
+        provider: 'facebook',
+        email: 'pelanggan@facebook.com',
+        name: 'Pelanggan Facebook',
+      });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Facebook access token wajib diisi');
+    expect(socialCustomer.findOrCreateSocialCustomer).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported social provider', async () => {
+    const response = await request(app)
+      .post('/api/customer/auth/social-login')
+      .send({
+        provider: 'twitter',
+        email: 'pelanggan@example.com',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Provider harus google atau facebook');
+  });
+
+  it('rejects social login that resolves to an admin account', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('debug_token')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: { is_valid: true, app_id: 'test-fb-id' },
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          id: '123',
+          name: 'Admin',
+          email: 'admin@cleango.id',
+        }),
+      } as Response;
+    });
+
+    process.env.FACEBOOK_APP_ID = 'test-fb-id';
+    process.env.FACEBOOK_APP_SECRET = 'test-fb-secret';
+
+    try {
+      socialCustomer.findOrCreateSocialCustomer.mockResolvedValue({
+        id: 1,
+        name: 'CleanGo Admin',
+        email: 'admin@cleango.id',
+        phone: null,
+        passwordHash: 'x',
+        role: 'admin',
+        authProvider: 'google',
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const response = await request(app)
+        .post('/api/customer/auth/social-login')
+        .send({
+          provider: 'facebook',
+          accessToken: 'fb-test-token',
+        });
+
+      expect(response.status).toBe(401);
+      expect(response.body.message).toBe('Akun ini bukan akun customer');
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.FACEBOOK_APP_ID;
+      delete process.env.FACEBOOK_APP_SECRET;
+    }
+  });
+
+  it('rejects customer profile access without a token', async () => {
+    const response = await request(app).get('/api/customer/auth/me');
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe('AUTH_REQUIRED');
+  });
+
+  it('rejects malformed access tokens', async () => {
+    const response = await request(app)
+      .get('/api/customer/auth/me')
+      .set('Authorization', 'Bearer invalid-token');
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe('INVALID_TOKEN');
+  });
+
+  it('rejects expired access tokens', async () => {
+    const token = jwt.sign(
+      { id: 10, email: 'customer@example.com', role: 'customer' },
+      'cleango_dev_jwt_secret_change_later',
+      { expiresIn: -1 },
+    );
+    const response = await request(app)
+      .get('/api/customer/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe('INVALID_TOKEN');
+  });
+
+  it('rejects admin token from customer profile and logout endpoints', async () => {
+    const adminToken = createAccessToken({
+      id: 1,
+      email: 'admin@cleango.id',
+      role: 'admin',
+    } as any);
+    const profile = await request(app)
+      .get('/api/customer/auth/me')
+      .set('Authorization', `Bearer ${adminToken}`);
+    const logout = await request(app)
+      .post('/api/customer/auth/logout')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(profile.status).toBe(403);
+    expect(logout.status).toBe(403);
+  });
+
+  it('logs out authenticated customers with stateless token guidance', async () => {
+    const token = createAccessToken({
+      id: 10,
+      email: 'customer@example.com',
+      role: 'customer',
+    } as any);
+    const response = await request(app)
+      .post('/api/customer/auth/logout')
+      .set('Authorization', `Bearer ${token}`);
+    expect(response.status).toBe(200);
+    expect(response.body.message).toContain('hapus token');
+  });
+
+  it('updates customer gender and birth date', async () => {
+    const token = createAccessToken({
+      id: 10,
+      email: 'customer@example.com',
+      role: 'customer',
+    } as any);
+    userRepository.findUserById.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      passwordHash: 'x',
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    userRepository.updateUserProfile.mockResolvedValue({
+      id: 10,
+      name: 'Customer',
+      email: 'customer@example.com',
+      phone: '081234567890',
+      gender: 'Perempuan',
+      birthDate: '1990-05-15',
+      avatarUrl: null,
+      role: 'customer',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await request(app)
+      .patch('/api/customer/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ gender: 'Perempuan', birthDate: '1990-05-15' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.message).toBe('Profil berhasil diperbarui');
+    expect(response.body.data.gender).toBe('Perempuan');
+    expect(response.body.data.birthDate).toBe('1990-05-15');
+    expect(userRepository.updateUserProfile).toHaveBeenCalledWith(10, {
+      gender: 'Perempuan',
+      birthDate: '1990-05-15',
+    });
+  });
+});
+
+describe('token revocation after a password change', () => {
+  const token = () =>
+    createAccessToken({ id: 10, email: 'c@e.com', role: 'customer' } as never);
+
+  it('rejects a token issued before the password change', async () => {
+    userRepository.isTokenRevoked.mockResolvedValue(true);
+    const response = await request(app)
+      .get('/api/customer/profile')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe('SESSION_REVOKED');
+  });
+
+  it('does not bypass revocation checks when the database is unavailable', async () => {
+    userRepository.isTokenRevoked.mockRejectedValue(
+      new Error('database unavailable'),
+    );
+    const response = await request(app)
+      .get('/api/customer/profile')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('AUTH_UNAVAILABLE');
+    expect(userRepository.findUserById).not.toHaveBeenCalled();
+    expect(JSON.stringify(response.body)).not.toContain('database unavailable');
+  });
+
+  it('accepts a token issued after the password change', async () => {
+    userRepository.findUserById.mockResolvedValue({
+      id: 10,
+      name: 'C',
+      email: 'c@e.com',
+      phone: '0812',
+      role: 'customer',
+      passwordHash: 'x',
+      isActive: true,
+    });
+    const response = await request(app)
+      .get('/api/customer/profile')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+  });
+});

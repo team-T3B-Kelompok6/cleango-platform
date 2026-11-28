@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-vi.mock('../src/model/payment.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/payment.model.js')>()),
+vi.mock('../src/modules/payment/payment.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/payment/payment.model.js')>()),
   refreshBookingPayment: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+const userRepository = vi.hoisted(() => ({
   isTokenRevoked: vi.fn().mockResolvedValue(false),
+  findUserById: vi.fn(),
+  findUsersByNormalizedPhone: vi.fn().mockResolvedValue([]),
 }));
+
+vi.mock('../src/repositories/user.repository.js', () => userRepository);
 
 const bookingModel = vi.hoisted(() => ({
   BOOKING_MAX_DAYS_AHEAD: 30,
@@ -31,10 +34,10 @@ const bookingModel = vi.hoisted(() => ({
   resolveBookableServiceId: vi.fn(),
 }));
 
-vi.mock('../src/model/booking.model.js', async () => {
+vi.mock('../src/modules/booking/booking.model.js', async () => {
   const actual = await vi.importActual<
-    typeof import('../src/model/booking.model.js')
-  >('../src/model/booking.model.js');
+    typeof import('../src/modules/booking/booking.model.js')
+  >('../src/modules/booking/booking.model.js');
   return {
     ...actual,
     ...bookingModel,
@@ -49,7 +52,7 @@ vi.mock('../src/model/booking.model.js', async () => {
   };
 });
 
-import { refreshBookingPayment } from '../src/model/payment.model.js';
+import { refreshBookingPayment } from '../src/modules/payment/payment.model.js';
 import { createApp } from '../src/app.js';
 import { createAccessToken } from '../src/lib/jwt.js';
 
@@ -77,6 +80,20 @@ function tomorrow(): string {
 
 beforeEach(() => {
   vi.mocked(refreshBookingPayment).mockClear();
+  userRepository.isTokenRevoked.mockReset().mockResolvedValue(false);
+  userRepository.findUserById.mockReset();
+  userRepository.findUsersByNormalizedPhone.mockReset().mockResolvedValue([]);
+  userRepository.findUserById.mockResolvedValue({
+    id: 10,
+    name: 'Customer',
+    email: 'c@e.com',
+    phone: '081234567890',
+    role: 'customer',
+    passwordHash: 'x',
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
   bookingModel.cancelCustomerBooking.mockReset();
   bookingModel.rescheduleCustomerBooking
     .mockReset()

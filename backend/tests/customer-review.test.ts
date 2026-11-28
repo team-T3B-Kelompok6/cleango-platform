@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-vi.mock('../src/model/user.model.js', async (original) => ({
-  ...(await original<typeof import('../src/model/user.model.js')>()),
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
   isTokenRevoked: vi.fn().mockResolvedValue(false),
 }));
 
@@ -19,7 +19,7 @@ const imageStorage = vi.hoisted(() => ({
   removeStoredFile: vi.fn(),
   storedPathFromUrl: vi.fn(),
 }));
-vi.mock('../src/model/review.model.js', () => reviewModel);
+vi.mock('../src/modules/review/review.model.js', () => reviewModel);
 vi.mock('../src/lib/image-storage.js', () => imageStorage);
 
 import { createApp } from '../src/app.js';

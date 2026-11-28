@@ -1,24 +1,28 @@
 import { createApp } from './src/app.js';
 import { getEnv } from './src/config/env.js';
-import { purgeOldNotifications } from './src/model/notification.model.js';
+import { recordWhatsAppOtpDiagnostic } from './src/lib/whatsapp-otp-diagnostic.js';
+import { startRetention, stopRetention } from './src/modules/notifications/notification-retention.js';
 
+import { startAutoAssignment } from './src/modules/cleaner-task/cleaner-auto-assignment.js';
+
+let stopAutoAssignment: (() => void) | undefined;
 const env = getEnv();
+const app = createApp();
 
-async function runNotificationRetention(): Promise<void> {
-  try {
-    const deleted = await purgeOldNotifications();
-    if (deleted > 0) {
-      console.log(`Retensi notifikasi: ${deleted} notifikasi lama dihapus.`);
-    }
-  } catch (error) {
-    console.error('Retensi notifikasi gagal:', error);
+const server = app.listen(env.PORT, (err?: Error) => {
+  if (err) {
+    console.error('Gagal memulai CleanGo API:', err);
+    stopRetention();
+    process.exitCode = 1;
+    return;
   }
-}
-
-createApp().listen(env.PORT, () => {
   console.log(`CleanGo API berjalan di http://127.0.0.1:${env.PORT}`);
-  void runNotificationRetention();
-  setInterval(() => {
-    void runNotificationRetention();
-  }, 24 * 60 * 60 * 1000).unref();
+  void recordWhatsAppOtpDiagnostic(env, 'startup');
+  startRetention();
+  stopAutoAssignment = startAutoAssignment();
+});
+
+server.on('close', () => {
+  stopAutoAssignment?.();
+  stopRetention();
 });

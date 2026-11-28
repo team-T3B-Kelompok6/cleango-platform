@@ -57,7 +57,9 @@ export class BookingReadRepository {
       holdValid: sql<number>`(${bookings.holdUntil} IS NULL OR ${bookings.holdUntil} > NOW())`,
       notes: sql<string>`COALESCE(${bookings.customerNotes}, '')`,
       hasReview: sql<number>`${reviews.id} IS NOT NULL`, reviewRating: reviews.rating, reviewComment: reviews.comment,
-      reviewEditable: sql<number>`(${bookings.completedAt} IS NOT NULL AND ${bookings.completedAt} >= DATE_SUB(NOW(), INTERVAL 7 DAY))`,
+      reviewEditable: sql<number>`(CASE WHEN ${reviews.id} IS NOT NULL
+        THEN (${reviews.createdAt} IS NOT NULL AND ${reviews.createdAt} >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND ${reviews.createdAt} <= NOW())
+        ELSE (${bookings.completedAt} IS NOT NULL AND ${bookings.completedAt} >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND ${bookings.completedAt} <= NOW()) END)`,
       reviewPhotoIds: sql<string | null>`(${photoIds})`, reviewPhotos: sql<string | null>`(${photos})`,
       addressLabel: addresses.label, landmark: addresses.landmark,
       recipientName: sql<string>`COALESCE(NULLIF(${addresses.recipientName}, ''), ${users.name})`,

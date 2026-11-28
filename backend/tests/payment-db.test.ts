@@ -67,7 +67,7 @@ suite('booking payments against the database (RUN_DB_TESTS=1)', () => {
   });
 
   it('records a cash payment as pending with the server total', async () => {
-    const { startBookingPayment } = await import('../src/model/payment.model.js');
+    const { startBookingPayment } = await import('../src/modules/payment/payment.model.js');
     const first = await startBookingPayment(customer, bookings[0], 'cash');
     const again = await startBookingPayment(customer, bookings[0], 'cash');
     expect(first).toEqual({ ok: true, status: 'pending' });
@@ -83,7 +83,7 @@ suite('booking payments against the database (RUN_DB_TESTS=1)', () => {
   });
 
   it('rejects digital methods without a gateway, foreign bookings and closed orders', async () => {
-    const { startBookingPayment } = await import('../src/model/payment.model.js');
+    const { startBookingPayment } = await import('../src/modules/payment/payment.model.js');
     expect(await startBookingPayment(customer, bookings[0], 'qris')).toEqual({
       ok: false,
       reason: 'GATEWAY_UNAVAILABLE',
@@ -99,7 +99,7 @@ suite('booking payments against the database (RUN_DB_TESTS=1)', () => {
   });
 
   it('settles a payment once the webhook amount matches', async () => {
-    const { applyPaymentEvent } = await import('../src/model/payment.model.js');
+    const { applyPaymentEvent } = await import('../src/modules/payment/payment.model.js');
     expect(
       await applyPaymentEvent({
         bookingId: bookings[0],

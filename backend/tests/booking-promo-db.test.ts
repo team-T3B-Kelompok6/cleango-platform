@@ -63,7 +63,7 @@ suite('booking promo persists the server discount (RUN_DB_TESTS=1)', () => {
   });
 
   it('stores the discount, total and usage when a promo is applied', async () => {
-    const { createBooking, findCustomerBooking } = await import('../src/model/booking.model.js');
+    const { createBooking, findCustomerBooking } = await import('../src/modules/booking/booking.model.js');
     const created = await createBooking({
       customerId: userId,
       serviceId,
@@ -93,7 +93,7 @@ suite('booking promo persists the server discount (RUN_DB_TESTS=1)', () => {
   });
 
   it('rejects a second use when the per-customer limit is reached', async () => {
-    const { createBooking } = await import('../src/model/booking.model.js');
+    const { createBooking } = await import('../src/modules/booking/booking.model.js');
     await expect(
       createBooking({
         customerId: userId,
