@@ -430,6 +430,21 @@ describe('staff controller: DELETE /api/staff/:id', () => {
     expect(res.body.message).toContain('tidak ditemukan');
   });
 
+  it('rejects delete when staff has existing assignments with 409 conflict', async () => {
+    const { AppError } = await import('../src/lib/AppError.js');
+    staffModel.deleteStaffById.mockRejectedValue(
+      new AppError(
+        409,
+        'Petugas masih memiliki penugasan. Pindahkan penugasan terlebih dahulu.',
+        'STAFF_HAS_ASSIGNMENTS',
+      ),
+    );
+    const res = await del(1);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('STAFF_HAS_ASSIGNMENTS');
+    expect(res.body.message).toContain('memiliki penugasan');
+  });
+
   it('400s for a non-numeric id on delete', async () => {
     const res = await del('xyz');
     expect(res.status).toBe(400);

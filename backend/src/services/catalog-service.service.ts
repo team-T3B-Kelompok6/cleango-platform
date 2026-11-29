@@ -1,5 +1,7 @@
 import { database } from '../config/database.js';
+import { eq } from 'drizzle-orm';
 import { createCatalogServiceRepository } from '../repositories/catalog-service.repository.js';
+import { cleaners } from '../models/cleaners.js';
 import type {
   CatalogServiceUpdateRecord,
   PublicServiceReview,
@@ -99,5 +101,37 @@ export async function updateServiceById(
 }
 
 export async function deleteServiceById(id: number): Promise<boolean> {
-  return readRepository.deleteService(id);
+  const service = await readRepository.findService(id, false);
+  const serviceName = service?.name.trim();
+  if (!(await readRepository.deleteService(id))) return false;
+  if (serviceName) await removeSkillFromCleaners(serviceName);
+  return true;
+}
+
+// Layanan hilang berarti skill bernama sama wajib hilang dari semua petugas.
+async function removeSkillFromCleaners(skill: string): Promise<void> {
+  const rows = await database
+    .select({ id: cleaners.id, skills: cleaners.skills })
+    .from(cleaners);
+  for (const row of rows) {
+    const skills = parseSkills(row.skills);
+    if (!skills.includes(skill)) continue;
+    const next = skills.filter((item) => item !== skill);
+    await database
+      .update(cleaners)
+      .set({ skills: JSON.stringify(next) })
+      .where(eq(cleaners.id, row.id));
+  }
+}
+
+function parseSkills(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 }

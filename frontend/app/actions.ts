@@ -158,18 +158,18 @@ export async function saveAction(
   let saved: RecordData;
   try {
     if (resource === 'staff') {
-      const available = serviceSkillOptions(await list<Service>('services'));
-      const skills = [...new Set(data.skills as string[])];
-      if (skills.some((skill) => !available.includes(skill)))
-        return {
-          errors: {
-            skills:
-              'Daftar layanan sudah berubah. Pilih kembali keahlian petugas.',
-          },
-          values,
-        };
-      data.skills = skills;
-    }
+    const apiServices = await list<Service>('services');
+    const available = serviceSkillOptions(apiServices);
+    const skills = (data.skills as string[]) ?? [];
+    if (skills.some((skill) => !available.includes(skill)))
+      return {
+        errors: {
+          skills: 'Pilih keahlian dari layanan yang tersedia.',
+        },
+        values,
+      };
+    data.skills = skills;
+  }
     if (resource === 'orders') {
       const [staff, current, schedules, orders] = await Promise.all([
         list<Staff>('staff'),

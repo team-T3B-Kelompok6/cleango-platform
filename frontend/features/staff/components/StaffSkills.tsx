@@ -21,6 +21,10 @@ export function StaffSkills({
   error?: string;
   onToggle: (skill: string, checked: boolean) => void;
 }) {
+  const handleAllToggle = () => {
+    const nextChecked = selected.length !== options.length;
+    options.forEach((skill) => onToggle(skill, nextChecked));
+  };
   return (
     <fieldset
       className="m-0 min-w-0 border-0 p-0"
@@ -43,6 +47,15 @@ export function StaffSkills({
             <span className="min-w-0 flex-1 break-words">{option}</span>
           </label>
         ))}
+        <button
+          type="button"
+          className="mt-2 py-1 px-3 text-sm text-ink bg-ink-soft hover:bg-ink-muted focus:outline-none focus:bg-ink-muted rounded"
+          onClick={handleAllToggle}
+          disabled={options.length === 0}
+          aria-label={selected.length === options.length ? "Batal pilihan semua" : "Pilih semua skill"}
+        >
+          {selected.length === options.length ? "Batal semua" : "Ahli semua"}
+        </button>
         {!options.length && (
           <span className="text-sm text-ink-muted">
             Belum ada layanan. Tambahkan layanan di Kelola Layanan.

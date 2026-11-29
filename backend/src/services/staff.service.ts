@@ -1,5 +1,8 @@
 import { database } from '../config/database.js';
+import { eq } from 'drizzle-orm';
+import { AppError } from '../lib/AppError.js';
 import { createStaffRepository } from '../repositories/staff.repository.js';
+import { cleanerAssignments } from '../models/cleaner-assignments.js';
 import type {
   Staff,
   StaffDatabaseStatus,
@@ -110,5 +113,16 @@ export async function updateStaffById(
 }
 
 export async function deleteStaffById(id: number): Promise<boolean> {
+  const existingAssignments = await database
+    .select()
+    .from(cleanerAssignments)
+    .where(eq(cleanerAssignments.cleanerId, id))
+    .limit(1);
+  if (existingAssignments.length > 0)
+    throw new AppError(
+      409,
+      'Petugas masih memiliki penugasan. Pindahkan penugasan terlebih dahulu.',
+      'STAFF_HAS_ASSIGNMENTS',
+    );
   return repository.deleteById(id);
 }
