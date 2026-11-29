@@ -21,7 +21,16 @@ export interface ChatOrder {
   time: string;
   paymentStatus: string | null;
   paymentMethod: string | null;
+  servicePrice?: number | null;
+  platformFee?: number | null;
+  discountAmount?: number | null;
+  totalAmount?: number | null;
+  serviceDurationMinutes?: number | null;
+  startedAtMs?: number | null;
+  cleanerName?: string | null;
 }
+
+export type ChatOrderGroup = 'ongoing' | 'awaiting' | 'completed' | 'cancelled' | 'rescheduled';
 
 // Hanya query baca; database dan TX punya bentuk select yang sama.
 export type ChatbotKnowledgeExecutor = Pick<typeof database, 'select'>;

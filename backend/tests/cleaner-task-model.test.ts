@@ -41,7 +41,18 @@ it('enforces booking ownership inside parameterized SQL', async () => {
     [10, 9, 1],
   );
   expect(db.query.mock.calls[0]![0].sql).toContain(
-    'UNIX_TIMESTAMP(`cleaner_task_stages`.`location_updated_at`) * 1000',
+    "TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', `cleaner_task_stages`.`location_updated_at`) DIV 1000",
+  );
+});
+
+it('keeps ownership filtering when Boo looks up tracking by booking code', async () => {
+  expect(await findCustomerTask(10, 'CG-000009')).toBeNull();
+  expect(db.query).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sql: expect.stringContaining('where (`bookings`.`customer_id` = ? and `bookings`.`booking_code` = ?)'),
+      rowsAsArray: true,
+    }),
+    [10, 'CG-000009', 1],
   );
 });
 it.each(['en_route', 'working', 'completed'] as const)(

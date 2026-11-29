@@ -233,13 +233,13 @@ export async function postCleanerEvent(
         Math.abs(longitude) > 180
       )
         throw new AppError(400, 'Lokasi tidak valid.', 'VALIDATION_ERROR');
-      await touchLocationSharing(row.assignmentId);
       await saveLocation(
         row.assignmentId,
         latitude,
         longitude,
         new Date(capturedAt),
       );
+      await touchLocationSharing(row.assignmentId);
     } else if (kind === 'depart') {
       await advance(row, current, 'en_route');
     } else if (kind === 'arrive') {

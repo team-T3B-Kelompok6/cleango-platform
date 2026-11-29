@@ -25,7 +25,7 @@ vi.mock('../src/config/database.js', async () => {
   return { database, db: database, closeDatabase: async () => undefined };
 });
 
-import { findChatOrder, listChatPromos } from '../src/modules/chatbot/chatbot.model.js';
+import { countChatOrders, findChatOrder, listChatOrders, listChatPromos } from '../src/modules/chatbot/chatbot.model.js';
 
 // Quote dan case dinormalisasi agar bentuk Drizzle boleh berubah.
 function normalize(sql: string): string {
@@ -64,5 +64,19 @@ describe('chat read-only SQL boundaries', () => {
     expect(sql).toContain('promos.quota is null');
     expect(sql).toContain('promos.used_count < promos.quota');
     expect(sql).not.toMatch(/insert|update|delete/);
+  });
+
+  it('scopes counts and filtered pages to the same owner and payment-aware status rule', async () => {
+    await countChatOrders(41);
+    await listChatOrders(41, 6, 5, undefined, 'ongoing');
+    const [counts, page] = harness.statements;
+    for (const statement of [counts!, page!]) {
+      const sql = normalize(statement.sql);
+      expect(sql).toContain('bookings.customer_id = ?');
+      expect(sql).toContain('users.is_active = ?');
+      expect(sql).toContain("coalesce(payments.method, '') <> 'cash'");
+      expect(statement.params).toContain(41);
+    }
+    expect(page!.params).toEqual(expect.arrayContaining(['ongoing', 6, 5]));
   });
 });

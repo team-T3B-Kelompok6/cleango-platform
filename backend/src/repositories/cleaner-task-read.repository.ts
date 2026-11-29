@@ -99,8 +99,10 @@ function taskSelection(executor: TaskReadExecutor) {
       locationSharingStartedAt: cleanerAssignments.locationSharingStartedAt,
       latitude: cleanerTaskStages.latitude,
       longitude: cleanerTaskStages.longitude,
+      // GPS is written as a UTC DATETIME by mysql2. Do not reinterpret it
+      // through the session time zone (UNIX_TIMESTAMP does).
       locationUpdatedAt:
-        sql<number | null>`UNIX_TIMESTAMP(${cleanerTaskStages.locationUpdatedAt}) * 1000`,
+        sql<number | null>`TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', ${cleanerTaskStages.locationUpdatedAt}) DIV 1000`,
       destinationLatitude: addresses.latitude,
       destinationLongitude: addresses.longitude,
       summary: cleanerTaskStages.summary,
@@ -140,13 +142,15 @@ export class CleanerTaskReadRepository {
 
   async findCustomerTask(
     customerId: number,
-    bookingId: number,
+    bookingId: number | string,
   ): Promise<TaskReadRecord | null> {
     const [row] = await taskSelection(this.executor)
       .where(
         and(
           eq(bookings.customerId, customerId),
-          eq(bookings.id, bookingId),
+          typeof bookingId === 'number'
+            ? eq(bookings.id, bookingId)
+            : eq(bookings.bookingCode, bookingId),
         ),
       )
       .limit(1);

@@ -38,7 +38,7 @@ const LEGACY_TASK_SELECT = `SELECT ca.id AS assignmentId, b.id AS bookingId, b.c
   UNIX_TIMESTAMP(bs.started_at) * 1000 AS startedAt, bs.completed_at AS completedAt,
   bs.summary, bs.report_checked AS reportChecked,
   bs.latitude, bs.longitude,
-  UNIX_TIMESTAMP(bs.location_updated_at) * 1000 AS locationUpdatedAt,
+  TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', bs.location_updated_at) DIV 1000 AS locationUpdatedAt,
   a.latitude AS destinationLatitude, a.longitude AS destinationLongitude
   FROM cleaner_assignments ca
   INNER JOIN bookings b ON b.id = ca.booking_id

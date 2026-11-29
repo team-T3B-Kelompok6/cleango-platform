@@ -8,7 +8,7 @@ vi.mock('../src/config/env.js', async (original) => {
     getEnv: () => ({ ...actual.getEnv(), CHATBOT_DATABASE_ENABLED: false }),
   };
 });
-vi.mock('../src/modules/faq/faq.model.js', () => ({ listFaqs: mocks.db }));
+vi.mock('../src/modules/faq/faq.model.js', () => ({ listPublishedFaqs: mocks.db }));
 vi.mock('../src/modules/catalog/service.model.js', () => ({ findServices: mocks.db }));
 vi.mock('../src/modules/chatbot/chatbot.model.js', () => ({
   listChatPromos: mocks.db,
@@ -53,7 +53,7 @@ describe('Boo public guidance without database integration', () => {
   it.each([
     ['Apa yang diperiksa di ringkasan checkout?', 'alamat'],
     ['Bagaimana memilih tanggal dan jam?', 'Booking'],
-    ['Boleh kirim gambar ke Boo?', 'teks'],
+    ['Boleh kirim gambar ke Boo?', 'buka ikon gambar'],
     ['Apakah hujan mempengaruhi ETA cleaner?', 'tidak mengetahui'],
   ])(
     'explains supported app usage without inventing live facts: %s',
@@ -176,7 +176,9 @@ describe('Boo public guidance without database integration', () => {
     ['Lokasi tidak bergerak itu no-show?', 'belum membuktikan'],
     ['Bagaimana jadi mitra cleaner?', 'bukan marketplace'],
     ['Bagaimana cara kasih ulasan dan pesan ulang?', 'riwayat'],
-    ['Notifikasi otomatis sudah aktif?', 'menunggu integrasi'],
+    ['Notifikasi otomatis sudah aktif?', 'izin notifikasi'],
+    ['Kalau QRIS kedaluwarsa gimana?', 'sebelum membayar lagi'],
+    ['Apa yang perlu saya siapkan sebelum cleaner datang?', 'petunjuk masuk'],
     ['Riwayat chat Boo disimpan di mana?', 'lokal'],
     ['Berapa nomor admin dan jam operasional?', 'belum dipastikan'],
     ['Bahan cleaning aman untuk bayi?', 'belum dipastikan'],

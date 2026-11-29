@@ -44,7 +44,7 @@ Konfigurasi lokal yang sudah ada tidak ditimpa oleh merge.
 
 1. Jalankan MySQL/MariaDB, misalnya melalui Laragon.
 2. Sesuaikan kredensial pada `backend/.env`.
-3. `npm run db:setup` hanya memastikan skema tambahan secara idempoten dan tidak menjalankan seeder. Untuk database baru/demo, jalankan seeder secara eksplisit dengan `npm run db:setup --workspace backend -- --seed`; seeder dapat memperbarui nilai contoh melalui `ON DUPLICATE KEY UPDATE`, jadi jangan gunakan pada database berisi data yang harus dipertahankan.
+3. Untuk database lokal `cleango`, jalankan `npm run db:setup --workspace backend` dari root proyek. Perintah ini menyesuaikan struktur tabel, termasuk profil pengguna, OTP, shift harian, dan cuti. Seeder serta pengisian ulang durasi booking lama hanya dijalankan lewat opsi eksplisit. Gunakan `-- --seed` untuk data demo dan `-- --backfill-booking-duration` jika memang perlu mengisi durasi booking lama dari katalog saat ini.
 
 Akun admin dummy lokal: `admin@cleango.id` / `321321`. Password tersimpan
 sebagai hash bcrypt di database, bukan teks biasa.
@@ -123,9 +123,8 @@ Joblib, server Flask, pengali harga berdasarkan foto, atau probabilitas ML dalam
 Status selesai tetap dikonfirmasi cleaner, bukan otomatis karena estimasi habis.
 
 Jalankan backend dan frontend seperti biasa; **tidak perlu menyalakan Python**.
-Kode Python/Flask dan notebook pemanggil ML lama sudah dihapus; tersedia di riwayat Git.
-Dataset, artefak model, metrik, dan dokumentasi eksperimen tetap disimpan sebagai arsip,
-tidak dipakai runtime.
+Kode Python/Flask, notebook, artefak model, metrik, dan dokumentasi eksperimen
+tersedia di riwayat Git. Dataset olahan disimpan di arsip lokal PBL di luar repositori.
 Penjelasan lengkap: [CS AI dan algoritma](ai/docs/CS_AI_DAN_ALGORITMA.md).
 
 ## Verifikasi backend

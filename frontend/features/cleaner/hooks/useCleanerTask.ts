@@ -14,6 +14,15 @@ import {
 } from '../api/cleanerClientApi';
 import { watchLocation } from './locationWatch';
 
+function canShareLocation(task: CleanerTask, now: number) {
+  return (
+    (task.stage === 'en_route' || (task.demo && task.stage === 'assigned')) &&
+    !task.arrivedAt &&
+    !['Batal', 'Selesai'].includes(task.orderStatus) &&
+    Date.parse(task.expiresAt) > now
+  );
+}
+
 /**
  * State dan aksi halaman tugas petugas: polling 5 detik, aksi tahapan,
  * unggah foto, dan berbagi lokasi GPS. Semua tampilan ada di `portal/`.
@@ -37,6 +46,7 @@ export function useCleanerTask({
   const stopWatch = useRef<() => void>(() => {});
   const locationRequest = useRef<Promise<void> | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [gpsAttempt, setGpsAttempt] = useState(0);
   const [gpsError, setGpsError] = useState('');
   const [gpsNotice, setGpsNotice] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -52,15 +62,11 @@ export function useCleanerTask({
   }
 
   useEffect(() => {
-    if (error || gpsError)
+    if (error)
       errorMessage.current?.scrollIntoView({ block: 'center' });
-  }, [error, gpsError]);
+  }, [error]);
 
-  const canShare =
-    (task.stage === 'assigned' || task.stage === 'en_route') &&
-    !task.arrivedAt &&
-    !['Batal', 'Selesai'].includes(task.orderStatus) &&
-    Date.parse(task.expiresAt) > (now || Date.now());
+  const canShare = canShareLocation(task, now || Date.now());
 
   useEffect(() => {
     if (!sharing || !canShare) {
@@ -88,6 +94,12 @@ export function useCleanerTask({
               },
               AbortSignal.timeout(15000),
             );
+            if (!next.location) {
+              throw new CleanerRequestError(
+                'Server belum mengonfirmasi lokasi tersimpan.',
+                502,
+              );
+            }
             if (active) {
               setTask(next);
               parentUpdated();
@@ -99,9 +111,9 @@ export function useCleanerTask({
               stopWatch.current();
               setSharing(false);
             }
-            throw error instanceof Error
+            throw error instanceof CleanerRequestError
               ? error
-              : new Error('Lokasi belum terkirim. Periksa koneksi.');
+              : new Error('Periksa koneksi internet, lalu pilih Coba Lagi.');
           }
         })();
         locationRequest.current = pending;
@@ -114,17 +126,22 @@ export function useCleanerTask({
         setGpsError('');
         setGpsNotice('Lokasi terkini tersimpan. Berbagi lokasi aktif.');
       },
+      onSending: () => {
+        setGpsError('');
+        setGpsNotice('Lokasi diterima dari perangkat. Mengirim ke CleanGo…');
+      },
       onError: (message, stopped) => {
         setGpsError(message);
         if (stopped) setSharing(false);
       },
     });
-    stopWatch.current = () => {
+    const stopSharing = () => {
       active = false;
       stop();
     };
-    return () => stopWatch.current();
-  }, [sharing, canShare, endpoint]);
+    stopWatch.current = stopSharing;
+    return stopSharing;
+  }, [sharing, canShare, endpoint, gpsAttempt]);
 
   useEffect(() => {
     setNow(Date.now());
@@ -181,7 +198,7 @@ export function useCleanerTask({
       });
       setTask(next);
       if (kind === 'depart' && !next.demo && !sharing) {
-        shareLocation();
+        startSharing(next);
       }
       delete keys.current[kind];
       parentUpdated();
@@ -250,6 +267,16 @@ export function useCleanerTask({
       setGpsError('');
       return;
     }
+    startSharing(task);
+  }
+
+  function startSharing(currentTask: CleanerTask) {
+    if (!canShareLocation(currentTask, Date.now())) {
+      setGpsError(
+        'Tekan Berangkat untuk mulai berbagi lokasi GPS selama perjalanan.',
+      );
+      return;
+    }
     if (!window.isSecureContext) {
       setGpsError(
         'GPS perlu koneksi aman HTTPS. Gunakan HTTPS atau localhost; HTTP di alamat LAN tidak didukung.',
@@ -260,15 +287,16 @@ export function useCleanerTask({
       setGpsError('GPS tidak tersedia pada browser ini.');
       return;
     }
-    if (!canShare) {
-      setGpsError(
-        'Berbagi GPS tersedia sebelum tiba, selama tugas masih aktif.',
-      );
-      return;
-    }
+    stopWatch.current();
     setGpsError('');
     setGpsNotice('Mencari lokasi GPS…');
     setSharing(true);
+    setGpsAttempt((attempt) => attempt + 1);
+  }
+
+  function retryLocation() {
+    if (requestRef.current || locationRequest.current) return;
+    startSharing(task);
   }
 
   const assigned = task.stage === 'assigned';
@@ -352,5 +380,6 @@ export function useCleanerTask({
     perform,
     upload,
     shareLocation,
+    retryLocation,
   };
 }

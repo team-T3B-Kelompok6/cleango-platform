@@ -1,4 +1,4 @@
-import { listFaqs } from '../faq/faq.model.js';
+import { listPublishedFaqs } from '../faq/faq.model.js';
 import { findServices, findServiceInclusions } from '../catalog/service.model.js';
 import { listChatPromos } from './chatbot.model.js';
 import { type ChatSource, minimizeChatText } from './groq-chat.js';
@@ -52,7 +52,7 @@ export async function replyFromCatalog({
 }): Promise<ChatReply> {
 
   const [faqResult, serviceResult, promoResult] = await Promise.allSettled([
-    listFaqs(),
+    listPublishedFaqs(),
     needsServices
       ? findServices({ search: null, categoryId: null, activeOnly: true })
       : Promise.resolve([]),

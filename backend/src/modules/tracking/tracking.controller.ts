@@ -129,6 +129,113 @@ export async function calculateEta(
 }
 
 // Coordinates come from the owned booking, never from a customer's demo map.
+export async function getCustomerTrackingSnapshot(
+  customerId: number,
+  bookingId: number | string,
+) {
+  const row = await findCustomerTask(customerId, bookingId);
+  if (!row)
+    throw new AppError(
+      404,
+      'Data perjalanan pesanan belum tersedia.',
+      'TRACKING_NOT_READY',
+    );
+  if (row.orderStatus === 'cancelled')
+    throw new AppError(
+      409,
+      'Pesanan telah dibatalkan; pelacakan dihentikan.',
+      'TRACKING_NOT_READY',
+    );
+  const linkUsable =
+    row.linkStatus === 'active' &&
+    new Date(row.linkExpiresAt).getTime() > Date.now();
+  if (!linkUsable)
+    throw new AppError(
+      409,
+      'Tautan pelacakan tidak aktif.',
+      'TRACKING_NOT_READY',
+    );
+
+  const stage = stageOf(row);
+  const departedStage =
+    stage === 'en_route' && ['en_route', 'departed'].includes(row.orderStatus);
+  const workingStage =
+    stage === 'working' || ['working', 'in_progress'].includes(row.orderStatus);
+  if (!departedStage && !workingStage)
+    throw new AppError(
+      409,
+      'ETA tersedia saat cleaner sedang menuju lokasi.',
+      'TRACKING_NOT_READY',
+    );
+
+  const gpsTime = validDate(row.locationUpdatedAt);
+  const age = gpsTime ? (Date.now() - Date.parse(gpsTime)) / 1000 : NaN;
+  const cleaner =
+    row.latitude == null || row.longitude == null
+      ? null
+      : coordinate({ cleanerLatitude: row.latitude, cleanerLongitude: row.longitude }, 'cleaner');
+  const destination =
+    row.destinationLatitude == null || row.destinationLongitude == null
+      ? null
+      : coordinate({ destinationLatitude: row.destinationLatitude, destinationLongitude: row.destinationLongitude }, 'destination');
+  const requestedAt = new Date().toISOString();
+  const locationFresh = age >= 0 && age < 300;
+  const snapshot = {
+    orderId: String(row.bookingId),
+    cleaner,
+    destination,
+    departedAt: validDate(row.departedAt),
+    arrivedAt: validDate(row.arrivedAt),
+    locationUpdatedAt: gpsTime,
+    locationFresh,
+    updatedAt: requestedAt,
+    modelVersion: null,
+    calculationVersion: 'route-v1',
+  };
+  const withoutRoute = (routeStatus: string, routeMessage: string) => ({
+    ...snapshot,
+    routeStatus,
+    routeMessage,
+    path: [],
+    source: null,
+    distanceMeters: null,
+    baselineEtaSeconds: null,
+    etaSeconds: null,
+    etaMinutes: null,
+    estimatedArrivalAt: null,
+  });
+
+  if (workingStage)
+    return withoutRoute('arrived', 'Petugas sudah tiba.');
+  if (!cleaner)
+    return withoutRoute('waiting', 'Menunggu lokasi GPS.');
+  if (!locationFresh)
+    return withoutRoute('stale', 'Lokasi terakhir ditampilkan. Menunggu pembaruan GPS.');
+  if (!destination)
+    return withoutRoute('destination_missing', 'Titik tujuan belum tersedia.');
+
+  let route;
+  try {
+    route = await getRoute(cleaner, destination);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.statusCode !== 502) throw error;
+    return withoutRoute('unavailable', 'Rute dan ETA belum tersedia. Lokasi cleaner tetap ditampilkan.');
+  }
+  const seconds = Math.ceil(route.durationSeconds);
+  return {
+    ...snapshot,
+    routeStatus: 'available',
+    routeMessage: null,
+    distanceMeters: Math.round(route.distanceMeters),
+    baselineEtaSeconds: seconds,
+    etaSeconds: seconds,
+    etaMinutes: Math.max(1, Math.ceil(seconds / 60)),
+    estimatedArrivalAt: new Date(Date.parse(requestedAt) + seconds * 1000).toISOString(),
+    source: 'osrm',
+    path: route.path,
+  };
+}
+
 export async function getCustomerEta(
   request: Request,
   response: Response,
@@ -137,169 +244,11 @@ export async function getCustomerEta(
   try {
     if (!request.user)
       throw new AppError(401, 'Silakan masuk kembali.', 'AUTH_REQUIRED');
-    const row = await findCustomerTask(
+    const data = await getCustomerTrackingSnapshot(
       request.user.id,
       positiveId(request.params.id, 'ID pesanan'),
     );
-    if (!row)
-      throw new AppError(
-        404,
-        'Data perjalanan pesanan belum tersedia.',
-        'TRACKING_NOT_READY',
-      );
-    const linkUsable =
-      row.linkStatus === 'active' &&
-      new Date(row.linkExpiresAt).getTime() > Date.now();
-    const departedAt = validDate(row.departedAt);
-    const arrivedAt = validDate(row.arrivedAt);
-    if (row.orderStatus === 'cancelled')
-      throw new AppError(
-        409,
-        'Pesanan telah dibatalkan; pelacakan dihentikan.',
-        'TRACKING_NOT_READY',
-      );
-    if (!linkUsable)
-      throw new AppError(
-        409,
-        'Tautan pelacakan tidak aktif.',
-        'TRACKING_NOT_READY',
-      );
-    const gpsTime =
-      row.locationUpdatedAt == null
-        ? NaN
-        : new Date(row.locationUpdatedAt).getTime();
-    const age = (Date.now() - gpsTime) / 1000;
-    const destination = row.destinationLatitude == null || row.destinationLongitude == null
-      ? null
-      : coordinate({ destinationLatitude: row.destinationLatitude, destinationLongitude: row.destinationLongitude }, 'destination');
-    const requestedAt = new Date().toISOString();
-    const locationFresh = Number.isFinite(age) && age >= 0 && age < 300;
-
-    const stage = stageOf(row);
-    const departedStage =
-      stage === 'en_route' &&
-      ['en_route', 'departed'].includes(row.orderStatus);
-    const workingStages: readonly string[] = ['working', 'in_progress'];
-    const workingStage =
-      workingStages.includes(stage) || workingStages.includes(row.orderStatus);
-    if (!departedStage && !workingStage)
-      throw new AppError(
-        409,
-        'ETA tersedia saat cleaner sedang menuju lokasi.',
-        'TRACKING_NOT_READY',
-      );
-
-    const gpsCoordinate =
-      row.latitude == null || row.longitude == null
-        ? null
-        : coordinate(
-            { cleanerLatitude: row.latitude, cleanerLongitude: row.longitude },
-            'cleaner',
-          );
-
-    const metadata = {
-      orderId: String(row.bookingId),
-      destination,
-      departedAt,
-      arrivedAt,
-      locationUpdatedAt: Number.isFinite(gpsTime)
-        ? new Date(gpsTime).toISOString()
-        : null,
-      locationFresh,
-      updatedAt: requestedAt,
-    };
-
-    // Pekerjaan berjalan atau selesai: petugas tiba, metadata waktu nyata
-    // tanpa estimasi rute.
-    if (workingStage) {
-      response.status(200).json({
-        data: {
-          ...metadata,
-          cleaner: gpsCoordinate,
-          routeStatus: 'arrived',
-          routeMessage: 'Petugas sudah tiba.',
-          path: [],
-          source: null,
-          distanceMeters: null,
-          baselineEtaSeconds: null,
-          etaSeconds: null,
-          etaMinutes: null,
-          estimatedArrivalAt: null,
-          modelVersion: null,
-          calculationVersion: 'route-v1',
-        },
-      });
-      return;
-    }
-
-    // GPS belum masuk: durasi tetap dikirim sebagai metadata kosong.
-    if (gpsCoordinate == null) {
-      response.status(200).json({
-        data: {
-          ...metadata,
-          cleaner: null,
-          routeStatus: 'waiting',
-          routeMessage: 'Menunggu lokasi GPS.',
-          path: [],
-          source: null,
-          distanceMeters: null,
-          baselineEtaSeconds: null,
-          etaSeconds: null,
-          etaMinutes: null,
-          estimatedArrivalAt: null,
-          modelVersion: null,
-          calculationVersion: 'route-v1',
-        },
-      });
-      return;
-    }
-    const cleaner = gpsCoordinate;
-    const snapshot = { ...metadata, cleaner };
-    const withoutRoute = (routeStatus: string, routeMessage: string) => {
-      response.status(200).json({ data: {
-        ...snapshot, routeStatus, routeMessage, path: [], source: null,
-        distanceMeters: null, baselineEtaSeconds: null, etaSeconds: null,
-        etaMinutes: null, estimatedArrivalAt: null, modelVersion: null,
-        calculationVersion: 'route-v1',
-      } });
-    };
-    if (!locationFresh) {
-      withoutRoute('stale', 'Lokasi terakhir ditampilkan. Menunggu pembaruan GPS.');
-      return;
-    }
-    if (!destination) {
-      withoutRoute('destination_missing', 'Titik tujuan belum tersedia.');
-      return;
-    }
-    let route;
-    try {
-      route = await getRoute(cleaner, destination);
-    } catch (error) {
-      if (!(error instanceof AppError) || error.statusCode !== 502) throw error;
-      withoutRoute('unavailable', 'Rute dan ETA belum tersedia. Lokasi cleaner tetap ditampilkan.');
-      return;
-    }
-    const seconds = Math.ceil(route.durationSeconds);
-    response.status(200).json({
-      data: {
-        ...snapshot,
-        routeStatus: 'available',
-        routeMessage: null,
-        distanceMeters: Math.round(route.distanceMeters),
-        baselineEtaSeconds: seconds,
-        etaSeconds: seconds,
-        etaMinutes: Math.max(1, Math.ceil(seconds / 60)),
-        estimatedArrivalAt: new Date(
-          Date.parse(requestedAt) + seconds * 1000,
-        ).toISOString(),
-        locationUpdatedAt: new Date(gpsTime).toISOString(),
-        source: 'osrm',
-        modelVersion: null,
-        calculationVersion: 'route-v1',
-        path: route.path,
-        updatedAt: requestedAt,
-      },
-    });
+    response.status(200).json({ data });
   } catch (error) {
     next(error);
   }

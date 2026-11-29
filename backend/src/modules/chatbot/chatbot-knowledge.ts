@@ -8,15 +8,61 @@ export function chatCapabilities(databaseEnabled = false): string {
 • Menjelaskan arti status pesanan, tracking cleaner, ETA kedatangan, dan estimasi selesai cleaning.
 • Membantu menelusuri kendala aplikasi, menanggapi keluhan layanan, dan memberi panduan saat cleaner terlambat atau lokasi belum diperbarui.
 • Menjelaskan batas informasi pembatalan, perubahan jadwal, ulasan, dan pemesanan ulang.
-${databaseEnabled ? 'Saya juga dapat membaca katalog, harga, FAQ, dan promo terbaru yang tersedia di server. Pengecekan status serta pembayaran pesanan memerlukan akun pelanggan yang terhubung ke server dan hanya untuk pesanan milik Anda. Lokasi langsung cleaner belum dibaca melalui chat.' : 'Saat ini koneksi data chatbot masih pending: saya belum dapat memastikan harga/promo terkini atau membaca pesanan pribadi.'} Saya tidak membuat, mengubah, membatalkan, membayar pesanan, maupun menghubungi admin untuk Anda. Gunakan fitur aplikasi atau Pusat Bantuan untuk tindakan tersebut. Saya menerima pesan teks saja.`;
+• Menyiapkan draf laporan untuk Pusat Bantuan, memberi checklist pengecekan hasil, dan membantu mengenali pesan mencurigakan.
+• Menjelaskan cara memakai analisis foto dan opsi pesan di Boo.
+${databaseEnabled ? 'Saya juga dapat membaca katalog, harga, FAQ, dan promo terbaru yang tersedia di server. Saat masuk ke akun, Anda bisa mengecek status, pembayaran, dan ETA perjalanan yang tersedia untuk pesanan sendiri. Posisi cleaner ditampilkan di halaman Lacak Pesanan.' : 'Saat ini koneksi data chatbot masih pending: saya belum dapat memastikan harga/promo terkini atau membaca pesanan pribadi.'} Saya tidak membuat, mengubah, membatalkan, membayar pesanan, maupun menghubungi admin untuk Anda. Gunakan fitur aplikasi atau Pusat Bantuan untuk tindakan tersebut. Analisis foto tersedia di halaman terpisah bila diaktifkan.`;
 }
 
 export const pendingOrderReply =
   'Pengecekan pesanan pribadi melalui Boo masih menunggu integrasi database dan akun pelanggan. Saya belum dapat membaca status, jadwal, pembayaran, atau lokasi cleaner Anda. Periksa halaman Pesanan/Status Pesanan di aplikasi atau Pusat Bantuan. Saya tetap bisa menjelaskan arti status dan alur layanannya.';
 export const noActionReply =
   'Saya bisa bantu menjelaskan caranya. Untuk membuat, mengubah, membatalkan, menjadwalkan ulang, atau membayar pesanan, menerapkan promo, dan menghubungi admin, gunakan fitur di aplikasi atau Pusat Bantuan, ya. Boo tidak dapat menjalankan tindakan itu melalui chat. Tidak ada pesanan atau pembayaran yang saya ubah.';
+export const paymentMethodGuide: ChatSource = {
+  id: 'knowledge:payment-methods',
+  title: 'Perbedaan QRIS dan tunai',
+  text: 'Kalau pilih tunai, bayar langsung kepada petugas di lokasi. Kalau pilih QRIS, ikuti instruksi pembayaran di aplikasi, lalu cek status di halaman Pesanan sebelum mencoba bayar lagi. Pilihan metode mengikuti yang tersedia di checkout.',
+};
 export const offTopicReply =
   'Maaf, saya belum bisa membantu pertanyaan di luar seputar CleanGo. Saya bisa membantu informasi layanan, cara booking, pembayaran, promo, tracking, atau keluhan layanan CleanGo. Mau dibantu yang mana, ya?';
+
+const publicSupport: (ChatSource & { matches: RegExp })[] = [
+  {
+    id: 'knowledge:report-draft',
+    title: 'Draf laporan untuk Pusat Bantuan',
+    matches: /\b(?:draf|draft|template|format|contoh|susun|buatkan|bikin|tulis(?:kan)?)\b.{0,44}\b(?:laporan|keluhan|komplain|pesan ke admin|pesan untuk admin)\b|\b(?:laporan|keluhan|komplain)\b.{0,24}\b(?:draf|draft|template|format|contoh)\b/i,
+    text: 'Anda bisa menyalin draf ini dan mengisi bagian dalam kurung sebelum mengirimkannya lewat Pusat Bantuan.\n\nHalo, tim CleanGo. Saya mengalami kendala pada [layanan atau fitur]. Kendalanya [jelaskan singkat] dan terjadi [kapan]. Saya sudah mencoba [langkah yang dilakukan]. Mohon bantu [hasil yang diharapkan]. Terima kasih.\n\nBoo belum mengirim laporan ini. Simpan bukti untuk kanal resmi dan jangan masukkan OTP, PIN, kata sandi, atau data kartu.',
+  },
+  {
+    id: 'knowledge:service-checklist',
+    title: 'Checklist memeriksa hasil kebersihan',
+    matches: /\b(?:cek|periksa|mengecek|memeriksa|checklist|pengecekan|pemeriksaan)\b.{0,35}\b(?:hasil (?:cleaning|kebersihan|pembersihan|kerja(?:nya)?|pengerjaan)|sebelum (?:cleaner|petugas) (?:pulang|pergi))\b|\b(?:apa saja|apa aja|yang perlu)\b.{0,32}\b(?:dicek|diperiksa)\b.{0,32}\b(?:setelah|sesudah)\s+(?:cleaning|dibersihkan|pembersihan)\b/i,
+    text: 'Mulai dari cakupan yang tertulis di detail layanan.\n\n• Periksa area yang tercantum, termasuk bagian yang paling Anda prioritaskan.\n• Jika ada yang terlewat, tunjukkan area dan jelaskan secara singkat kepada petugas bila masih di lokasi.\n• Jika kendala belum selesai, catat bagian yang bermasalah dan hubungi Pusat Bantuan. Saat mengambil foto bukti, hindari wajah, dokumen, dan barang pribadi.',
+  },
+  {
+    id: 'knowledge:suspicious-contact',
+    title: 'Pesan atau tautan mencurigakan',
+    matches: /\b(?:penipuan|phishing|akun palsu|mengaku (?:admin|cs|cleaner|petugas)|(?:link|tautan|pesan|chat|nomor|whatsapp) mencurigakan)\b|\b(?:admin|cs|cleaner|petugas)\b.{0,28}\b(?:minta|meminta|menanyakan)\b.{0,18}\b(?:otp|pin|kata sandi|password)\b/i,
+    text: 'Kalau mendapat pesan yang mengatasnamakan CleanGo, jangan klik tautan atau membalas dengan OTP, PIN, kata sandi, atau data kartu.\n\nBuka aplikasi CleanGo secara langsung, cek informasi di sana, lalu gunakan kontak di Pusat Bantuan untuk memastikan. Jika rahasia sudah dibagikan, amankan akun melalui kanal resmi terkait. Boo tidak bisa memastikan identitas pengirim melalui chat.',
+  },
+  {
+    id: 'knowledge:photo-guide',
+    title: 'Menggunakan analisis foto Boo',
+    matches: /\b(?:analisis|analisa|analisisin|hasil analisis|hasil analisa)\s+(?:(?:dari|tingkat kekotoran)\s+)?(?:foto|gambar)\b|\b(?:foto|gambar)\b.{0,24}\b(?:dianalisis|dianalisa|yang bagus buat analisis)\b|\b(?:kirim|unggah|upload|ambil|pilih)\s+(?:foto|gambar)\s+(?:ke|di|buat|untuk)\s+boo\b/i,
+    text: 'Jika Analisis foto tersedia, masuk sebagai pelanggan lalu buka ikon gambar di layar Boo. Ambil satu foto dari kamera atau pilih dari galeri, cek pratinjaunya, lalu ketuk Kirim dan analisis. Gunakan cahaya yang cukup dan fokus pada area yang ingin diperiksa. Hindari wajah dan dokumen.\n\nHasil menampilkan kekotoran dan kerapian yang terlihat serta pratinjau foto pada halaman itu. Hasil bisa keliru dan tidak menentukan harga atau rekomendasi layanan.',
+  },
+  {
+    id: 'knowledge:chat-actions',
+    title: 'Menyalin, mengedit, dan mengulang pesan Boo',
+    matches: /\b(?:salin|copy|edit|ubah|kirim ulang|ulang(?:i)?)\s+(?:teks|pesan|jawaban|balasan)\s+(?:di\s+|dari\s+)?(?:boo|chatbot)\b|\b(?:boo|chatbot)\s+(?:ngelag|macet|tidak menjawab|tidak membalas|gagal membalas)\b/i,
+    text: 'Ketuk ikon Salin teks di bawah pesan. Untuk mengubah pesan terakhir yang Anda kirim, ketuk ikon pensil, edit pesannya, lalu pilih Kirim ulang.\n\nUntuk meminta jawaban baru, ketuk ikon Coba lagi di bawah balasan terbaru Boo. Jika Boo gagal membalas, tombol Coba lagi juga menampilkan teks.',
+  },
+];
+
+export function publicSupportFor(question: string): ChatSource[] {
+  return publicSupport
+    .filter(({ matches }) => matches.test(question))
+    .map(({ id, title, text }) => ({ id, title, text }));
+}
 
 const policyTopics: Record<string, RegExp> = {
   pembatalan: /\b(?:batal|batalkan|membatalkan|pembatalan|cancel)\b/i,
@@ -43,6 +89,13 @@ export function policyTopicsFor(
 
 // Public product guidance from PRD_CleanGo.md and Konsep_Fitur_Smart_CleanGo, not live business data.
 const knowledge: (ChatSource & { matches: RegExp })[] = [
+  {
+    id: 'knowledge:payment-recovery',
+    title: 'QRIS gagal, kedaluwarsa atau status belum berubah',
+    matches:
+      /qris.{0,36}(?:gagal|kedaluwarsa|expired|tidak muncul|tidak bisa)|(?:sudah bayar|saldo terpotong).{0,36}(?:belum|gagal|masih)|(?:bayar|pembayaran).{0,25}(?:tiba tiba|koneksi putus|tertutup)/i,
+    text: 'Kalau QRIS bermasalah, buka Pesanan dan lihat status pembayaran pada pesanan yang sama. Jika status masih menunggu dan sesi masih aktif, lanjutkan dari pesanan tersebut.\n\nKalau saldo sudah terpotong atau sesi sudah kedaluwarsa, periksa riwayat transaksi lalu hubungi Pusat Bantuan sebelum membayar lagi. Simpan bukti untuk kanal resmi.',
+  },
   {
     id: 'knowledge:cleango',
     title: 'Tentang CleanGo',
@@ -97,7 +150,7 @@ const knowledge: (ChatSource & { matches: RegExp })[] = [
     title: 'Mengirim pesan kepada Boo',
     matches:
       /kirim (?:foto|gambar|suara|pesan)|upload (?:foto|gambar)|kamera|mikrofon|voice|pesan suara|chat (?:gambar|foto)/i,
-    text: 'Boo saat ini menerima pertanyaan teks. Foto, gambar, dan pesan suara belum dianalisis melalui chat. Jelaskan kendala dengan teks tanpa data pribadi. Untuk foto ulasan atau bukti layanan, gunakan fitur unggah yang tersedia pada halaman terkait, bukan chat Boo. Tidak perlu mengirim foto identitas, kartu, atau bukti pembayaran sensitif.',
+    text: 'Kirim pertanyaan dalam bentuk teks di percakapan Boo. Untuk menilai kekotoran dan kerapian dari gambar, buka ikon Analisis foto jika tersedia. Foto diproses terpisah dari chat. Untuk foto ulasan atau bukti layanan, gunakan fitur unggah pada halaman terkait. Hindari foto identitas, kartu, atau bukti pembayaran sensitif.',
   },
   {
     id: 'knowledge:address',
@@ -131,7 +184,7 @@ const knowledge: (ChatSource & { matches: RegExp })[] = [
     title: 'Panduan pembayaran',
     matches:
       /bayar|membayar|pembayaran|payment|qris|dana|gopay|tunai|transfer|debit|kredit/i,
-    text: 'Pilih metode pembayaran yang ditampilkan pada checkout dan ikuti instruksi aplikasi. Panduan umum ini tidak memastikan metode mana yang saat ini aktif. Untuk konfirmasi pembayaran pesanan, gunakan data pesanan server yang terhubung dengan akun Anda; Boo tidak membayar untuk Anda. Jangan kirim PIN, OTP, password, data kartu, atau bukti pembayaran sensitif ke chat.',
+    text: 'Pilih metode yang tampil di checkout. Jika memilih tunai, bayar langsung kepada petugas di lokasi. Jika memilih QRIS, ikuti instruksi pembayaran di aplikasi, lalu cek status transaksi di halaman Pesanan sebelum mencoba bayar lagi. Boo dapat mengecek pesanan milik akun yang sedang masuk. Jangan kirim PIN, OTP, kata sandi, atau bukti pembayaran sensitif ke chat.',
   },
   {
     id: 'knowledge:policy',
@@ -165,7 +218,7 @@ const knowledge: (ChatSource & { matches: RegExp })[] = [
     title: 'ETA kedatangan dan estimasi selesai',
     matches:
       /\beta\b|estimasi|durasi|berapa lama|jam berapa|waktu tiba|waktu selesai|prediksi|machine learning/i,
-    text: 'ETA kedatangan adalah perkiraan sisa waktu cleaner menuju alamat pembersihan dari perhitungan rute OSRM. Estimasi selesai berbeda: waktu mulai pengerjaan yang tercatat ditambah durasi layanan/SOP. Keduanya memakai algoritma biasa, bukan model machine learning, dan bukan jaminan waktu tiba atau selesai. OSRM yang dipakai tidak memberi data kemacetan atau hujan langsung. Estimasi tidak otomatis mengubah status menjadi selesai. Boo belum mengambil estimasi langsung pesanan tertentu melalui chat.',
+    text: 'ETA kedatangan adalah perkiraan sisa waktu cleaner menuju alamat pembersihan dari perhitungan rute OSRM. Estimasi selesai berbeda: waktu mulai pengerjaan yang tercatat ditambah durasi layanan/SOP. Keduanya memakai algoritma biasa, bukan model machine learning, dan bukan jaminan waktu tiba atau selesai. OSRM yang dipakai tidak memberi data kemacetan atau hujan langsung. Estimasi tidak otomatis mengubah status menjadi selesai. ETA perjalanan ditampilkan jika pesanan aktif memiliki GPS terbaru dan rute tersedia.',
   },
   {
     id: 'knowledge:delay',
@@ -185,13 +238,19 @@ const knowledge: (ChatSource & { matches: RegExp })[] = [
     id: 'knowledge:notifications',
     title: 'Notifikasi status',
     matches: /notifikasi|pemberitahuan|notif|update otomatis/i,
-    text: 'Notifikasi dirancang untuk memberi tahu perubahan pesanan, seperti dikonfirmasi, cleaner berangkat, dalam perjalanan, mulai dikerjakan, dan selesai. Pengiriman nyata menunggu integrasi event/backend; Boo tidak menjamin push sudah terkirim. Periksa informasi di halaman Pesan atau Pesanan dan Pusat Bantuan jika perlu.',
+    text: 'Kalau notifikasi belum muncul, buka Pesan di aplikasi lalu cek status terbaru dari halaman Pesanan. Periksa juga izin notifikasi CleanGo di pengaturan HP.\n\nUntuk perubahan terbaru, gunakan status dan pembayaran yang ditampilkan pada detail pesanan.',
   },
   {
     id: 'knowledge:review',
     title: 'Ulasan dan pesan ulang',
     matches: /ulasan|rating|review|bintang|pesan ulang|reorder|pesan lagi/i,
-    text: 'Alur aplikasi menyediakan ulasan/rating setelah layanan selesai dan pemesanan ulang dari riwayat. Saat memesan ulang, periksa kembali alamat, jadwal, layanan, dan rincian checkout; harga serta ketersediaan sebelumnya tidak dijamin sama. Boo tidak mengambil riwayat order atau membuat pesanan ulang melalui chat.',
+    text: 'Setelah layanan selesai, buka riwayat di halaman Pesanan dan pilih pesanan yang ingin diberi rating atau ulasan.\n\nUntuk Pesan Lagi, periksa ulang alamat, jadwal, dan rincian harga sebelum checkout karena ketersediaan dapat berubah.',
+  },
+  {
+    id: 'knowledge:arrival-preparation',
+    title: 'Persiapan sebelum cleaner datang',
+    matches: /siap(?:kan|in)|persiapan|(?:akses|parkir|satpam|gerbang|kunci).{0,32}(?:cleaner|petugas)|(?:cleaner|petugas).{0,26}(?:akses|parkir|satpam|gerbang)/i,
+    text: 'Periksa alamat serta pin lokasi yang dipilih, lalu tambahkan petunjuk masuk atau akses parkir pada catatan booking bila diperlukan.\n\nBuka Lacak Pesanan untuk memantau kedatangan. Jika ada kendala akses setelah booking, gunakan kontak pada detail pesanan atau Pusat Bantuan.',
   },
   {
     id: 'knowledge:safety',
@@ -228,7 +287,7 @@ export function knowledgeSuggestions(): string[] {
     'Apa itu CleanGo?',
     'Bagaimana cara booking layanan?',
     'Bagaimana cara pembayaran?',
-    'Bagaimana jika cleaner terlambat?',
+    'Bantu buat draf laporan ke admin',
   ];
 }
 

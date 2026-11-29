@@ -154,13 +154,14 @@ beforeEach(() => {
       } else {
         expect(sql).toContain('INSERT INTO cleaner_task_stages');
         expect(sql).toContain('ON DUPLICATE KEY UPDATE');
-        expect(sql).toContain(
-          'location_updated_at = VALUES(location_updated_at)',
-        );
+        expect(sql).toContain('VALUES(location_updated_at) >= location_updated_at');
         if (failSave) throw new Error('DB unavailable');
-        row.latitude = Number(values[1]);
-        row.longitude = Number(values[2]);
-        row.locationUpdatedAt = new Date(values[3] as Date).getTime();
+        const capturedAt = new Date(values[3] as Date).getTime();
+        if (row.locationUpdatedAt === null || capturedAt >= row.locationUpdatedAt) {
+          row.latitude = Number(values[1]);
+          row.longitude = Number(values[2]);
+          row.locationUpdatedAt = capturedAt;
+        }
       }
       return [{ affectedRows: 1 }, []];
     });
@@ -207,6 +208,14 @@ const track = (token = customerToken()) =>
     .set('Authorization', `Bearer ${token}`);
 
 describe('durable assignment location sync through existing routes', () => {
+  it('retains newer GPS if an older reading arrives afterward', async () => {
+    expect((await share('gps-current-fix', -7.97, now)).status).toBe(200);
+    expect((await share('gps-older-fix', -7.98, now - 1_000)).status).toBe(200);
+    const response = await track();
+    expect(response.body.data.cleaner.latitude).toBe(-7.97);
+    expect(response.body.data.locationUpdatedAt).toBe(new Date(now).toISOString());
+  });
+
   it('writes GPS then reads same coordinates and timestamp through owned booking', async () => {
     const saved = await share();
     expect(saved.status).toBe(200);

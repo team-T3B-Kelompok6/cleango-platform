@@ -24,9 +24,9 @@ export async function saveLocation(
        (assignment_id, latitude, longitude, location_updated_at)
      VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
-       latitude = VALUES(latitude),
-       longitude = VALUES(longitude),
-       location_updated_at = VALUES(location_updated_at)`,
+       latitude = IF(location_updated_at IS NULL OR VALUES(location_updated_at) >= location_updated_at, VALUES(latitude), latitude),
+       longitude = IF(location_updated_at IS NULL OR VALUES(location_updated_at) >= location_updated_at, VALUES(longitude), longitude),
+       location_updated_at = IF(location_updated_at IS NULL OR VALUES(location_updated_at) >= location_updated_at, VALUES(location_updated_at), location_updated_at)`,
     [assignmentId, latitude, longitude, capturedAt],
   );
 }

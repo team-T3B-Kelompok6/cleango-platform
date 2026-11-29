@@ -2,8 +2,11 @@ import { clarification, policyUnavailable, replyFromCatalog } from './chatbot-ca
 import { findFaq, listPublishedFaqs } from '../faq/faq.model.js';
 import { countChatOrders, findChatOrder, listChatOrders } from './chatbot.model.js';
 import type { ChatOrder } from '../../types/chatbot-knowledge.js';
+import { orderCollectionIntent, orderDetailFields, orderGroupLabels, orderPosition } from './chatbot-order-intent.js';
 import { askGroq, minimizeChatText, type ChatSource } from './groq-chat.js';
 import { getEnv } from '../../config/env.js';
+import { getCustomerTrackingSnapshot } from '../tracking/tracking.controller.js';
+import { estimateWorkCompletion } from '../../lib/work-estimate.js';
 import {
   chatSearchText,
   chatTokens,
@@ -16,8 +19,10 @@ import {
   chatSafetyReply,
   knowledgeFor,
   pendingOrderReply,
+  paymentMethodGuide,
   offTopicReply,
   policyTopicsFor,
+  publicSupportFor,
 } from './chatbot-knowledge.js';
 
 export interface ChatInput {
@@ -42,8 +47,8 @@ const help =
 const orderStatus: Record<string, string> = {
   awaiting_payment: 'Menunggu pembayaran',
   confirmed: 'Dikonfirmasi',
-  assigned: 'Cleaner ditugaskan',
-  departed: 'Cleaner berangkat',
+  assigned: 'Ditugaskan, menunggu cleaner berangkat',
+  departed: 'Ditugaskan & Berangkat',
   en_route: 'Cleaner dalam perjalanan',
   in_progress: 'Sedang dikerjakan',
   completed: 'Selesai',
@@ -57,6 +62,90 @@ const paymentStatus: Record<string, string> = {
   expired: 'Kedaluwarsa',
   refunded: 'Dikembalikan',
 };
+const jakartaDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const jakartaTime = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const rupiah = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+function formatAnswer(value: string): string {
+  const formatted = value.replace(/\r\n?/g, '\n')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return formatted.split('\n\n').flatMap((paragraph) => {
+    if (paragraph.length < 250 || paragraph.includes('\n')) return [paragraph];
+    const lines: string[] = [];
+    let chunk = '';
+    for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=\p{Lu})/u)) {
+      if (chunk.length >= 140) {
+        lines.push(chunk);
+        chunk = '';
+      }
+      chunk = chunk ? `${chunk} ${sentence}` : sentence;
+    }
+    return [...lines, chunk];
+  }).join('\n\n');
+}
+
+function orderDetails(order: ChatOrder, fields: ReturnType<typeof orderDetailFields>) {
+  const heading = `Pesanan ${order.bookingCode} · ${normalizeChatText(order.service)}`;
+  const status = `Status: ${orderStatusLabel(order)}`;
+  const schedule = `Jadwal: ${order.date}, ${order.time} WIB`;
+  const payment = `Pembayaran: ${paymentLabel(order)}`;
+  const result = [heading, [status, schedule, payment].join('\n')];
+  if (fields.full || fields.price || fields.payment) {
+    const charges = [
+      ['Harga layanan', order.servicePrice],
+      ['Biaya aplikasi', order.platformFee],
+      ['Potongan', order.discountAmount],
+      ['Total pesanan', order.totalAmount],
+    ] as const;
+    const shown = charges.flatMap(([label, amount]) =>
+      typeof amount === 'number' && Number.isFinite(amount) && amount >= 0
+        ? [`${label}: ${rupiah.format(amount)}`]
+        : [],
+    );
+    if (shown.length) result.push(shown.join('\n'));
+    else if (fields.price) result.push('Rincian biaya belum tercatat. Cek detail pesanan di aplikasi.');
+    if (fields.payment && order.paymentMethod === 'qris' && order.paymentStatus !== 'paid')
+      result.push('Cek transaksi dari detail pesanan sebelum mencoba membayar lagi.');
+  }
+  if (fields.full || fields.cleaner || fields.work) {
+    const info: string[] = [];
+    if (order.cleanerName || fields.cleaner)
+      info.push(order.cleanerName ? `Cleaner: ${normalizeChatText(order.cleanerName)}` : 'Cleaner belum tercatat pada pesanan ini.');
+    const minutes = order.serviceDurationMinutes;
+    if (typeof minutes === 'number' && minutes > 0) info.push(`Durasi layanan: ${minutes} menit`);
+    const estimated = order.status === 'in_progress'
+      ? estimateWorkCompletion(order.startedAtMs, minutes)
+      : null;
+    if (estimated) {
+      const date = new Date(estimated);
+      info.push(`Perkiraan selesai: ${jakartaDate.format(date)}, ${jakartaTime.format(date)} WIB`);
+    } else if (fields.work && ['confirmed', 'assigned', 'departed', 'en_route', 'in_progress'].includes(order.status)) {
+      info.push('Perkiraan jam selesai tersedia setelah waktu mulai dan durasi pengerjaan tercatat.');
+    } else if (fields.work && !minutes) {
+      info.push('Durasi layanan belum tercatat.');
+    }
+    if (info.length) result.push(info.join('\n'));
+  }
+  return result.join('\n\n');
+}
 
 // Tunai tidak menunggu transfer; status pending berarti dibayar di lokasi.
 function paymentLabel(order: ChatOrder): string {
@@ -66,22 +155,30 @@ function paymentLabel(order: ChatOrder): string {
     if (status === 'paid') return 'Lunas (tunai)';
     if (status === 'pending' || status === '') return 'Tunai, dibayar di lokasi';
   }
-  return paymentStatus[status] ?? 'Belum tercatat';
+  const label = paymentStatus[status] ?? 'Belum tercatat';
+  return order.paymentMethod === 'qris' ? `QRIS, ${label}` : label;
 }
 
 // awaiting_payment pada pesanan tunai bukan tunggakan; ubah labelnya.
 function orderStatusLabel(order: ChatOrder): string {
-  if (order.status === 'awaiting_payment' && order.paymentMethod === 'cash')
-    return 'Bayar tunai di lokasi';
+  if (order.status === 'awaiting_payment') {
+    if (order.paymentStatus === 'paid') return 'Menunggu pembaruan konfirmasi pesanan';
+    if (order.paymentMethod === 'cash') return 'Dijadwalkan, bayar tunai di lokasi';
+    if (order.paymentStatus === 'expired') return 'Pembayaran kedaluwarsa';
+  }
+  if (order.status === 'confirmed' && order.date > jakartaDate.format()) {
+    return 'Dikonfirmasi (booking terjadwal)';
+  }
   return orderStatus[order.status] ?? 'Belum tersedia';
 }
 const tokens = chatTokens;
 export function orderReferenceIn(value: string): string | undefined {
-  return (
-    value.match(
+  const reference = value.match(
       /(?:pesanan|order|booking|reservasi)(?:\s*(?:nomor|kode|id|#))*\s*[:#]?\s*([a-z]{1,12}[-/]\d[\w-]*|\d{1,18})\b/i,
-    )?.[1] ?? value.match(/\b(?:CL|CG|INV|BOOK)-\d[\w-]*\b/i)?.[0]
-  );
+    )?.[1];
+  return reference && !/^ke-\d+$/i.test(reference)
+    ? reference
+    : value.match(/\b(?:CL|CG|INV|BOOK)-\d[\w-]*\b/i)?.[0];
 }
 
 // Menu numbering belongs to the displayed IDs, never the latest database order.
@@ -135,25 +232,27 @@ export async function replyToChat(
 ): Promise<ChatReply> {
   const started = Date.now();
   const refundGuidance = policyTopicsFor(input.message, false).includes('refund')
-    ? 'Untuk pengajuan refund manual, hubungi CS 082140636747 melalui Pusat Bantuan. Pembatalan tidak memicu refund otomatis. Boo tidak memproses refund; persetujuan, jumlah, dan waktunya harus dikonfirmasi kepada CS.\n\n'
+    ? 'Untuk pengajuan refund manual, hubungi CS 082140636747 melalui Pusat Bantuan. Pembatalan tidak memicu refund otomatis. Boo tidak memproses refund; persetujuan, jumlah, dan waktunya harus dikonfirmasi kepada CS.'
     : '';
   const reply = (
     answer: string,
     source: ChatReply['source'] = 'support',
     sources: ChatSource[] = [],
-  ): ChatReply => ({
-    answer:
-      (refundGuidance + answer).length <= 2500
-        ? refundGuidance + answer
-        : (refundGuidance + answer).slice(0, 2350).trimEnd() +
+  ): ChatReply => {
+    const message = formatAnswer(refundGuidance ? `${answer}\n\n${refundGuidance}` : answer);
+    return {
+      answer: message.length <= 2500
+        ? message
+        : message.slice(0, 2350).trimEnd() +
           '\n\nInformasi lebih lengkap dapat diperiksa pada halaman layanan atau Pusat Bantuan.',
-    source,
-    sources: sources.map(({ id, title }) => ({ id, title })),
-    model: null,
-    usage: null,
-    attempts: 0,
-    latencyMs: Date.now() - started,
-  });
+      source,
+      sources: sources.map(({ id, title }) => ({ id, title })),
+      model: null,
+      usage: null,
+      attempts: 0,
+      latencyMs: Date.now() - started,
+    };
+  };
   const originalQuestion = normalizeChatText(input.message);
   const question = chatSearchText(originalQuestion);
   const safetyReply =
@@ -164,6 +263,12 @@ export async function replyToChat(
   const socialReply = smallTalkReply(originalQuestion);
   if (socialReply) return reply(socialReply);
   if (isOffTopicChat(question)) return reply(offTopicReply);
+  const publicSources = input.orderReference || orderReferenceIn(originalQuestion)
+    ? []
+    : publicSupportFor(question);
+  if (publicSources.length) {
+    return reply(publicSources.map(({ text }) => text).join('\n\n'), 'faq', publicSources);
+  }
   const respondFromSources = async (
     sources: ChatSource[],
     fallback: ChatSource[],
@@ -196,7 +301,7 @@ export async function replyToChat(
           )
         : reply(help);
     return {
-      answer: generated.answer,
+      answer: formatAnswer(generated.answer),
       source: 'groq',
       sources: sources
         .filter((source) => generated.sourceIds.includes(source.id))
@@ -225,7 +330,11 @@ export async function replyToChat(
     .reverse()
     .find((text) => !needsContext(text));
   const contextHistory =
-    needsContext(question) && previousTopic ? [previousTopic] : [];
+    needsContext(question) && previousTopic &&
+    !orderReferenceIn(previousTopic) &&
+    !/\b(?:pesanan|booking|order)\s+saya\b/.test(chatSearchText(previousTopic))
+      ? [previousTopic]
+      : [];
   const promotionQuestion = /\b(?:promo|diskon|voucher|kupon)\b/i.test(
     question,
   );
@@ -235,6 +344,32 @@ export async function replyToChat(
     !/\b(?:pesanan|order|booking|reservasi)\b/i.test(question)
       ? undefined
       : orderReferenceIn(originalQuestion));
+  const lastAssistant = input.history.at(-1)?.role === 'assistant'
+    ? input.history.at(-1)?.content ?? ''
+    : '';
+  const lastUserOrder = previousQuestions.at(-1) ?? '';
+  const previousReference = orderReferenceIn(lastUserOrder);
+  const previousOrderTopic = Boolean(previousReference || orderPosition(chatSearchText(lastUserOrder)) !== null ||
+    /\b(?:pesanan|order|booking)(?:ku|nya|\s+saya)\b/i.test(chatSearchText(lastUserOrder)));
+  const replyReference = previousOrderTopic && /^Pesanan\s+/i.test(lastAssistant)
+    ? orderReferenceIn(lastAssistant.split('\n')[0] ?? '')
+    : undefined;
+  const contextReference = previousReference ?? replyReference;
+  const fields = orderDetailFields(question);
+  const mentionsOrder = /\b(?:pesanan|order)(?:ku|nya)?\b|\b(?:booking|reservasi)(?:ku|nya|\s+(?:saya|yang|ini|itu))\b|\b(?:detail|status|rincian)\s+(?:booking|reservasi)\b/.test(question);
+  const position = !directReference && (mentionsOrder || previousOrderTopic ||
+    /^(?:Pilih pesanan yang mau dicek|Riwayat pesanan)/i.test(lastAssistant))
+    ? orderPosition(question)
+    : null;
+  const shortOrderFollowup = /^(?:(?:lalu|terus|yang tadi|kalau)\s+)?(?:detailnya|rinciannya|totalnya|harganya|biayanya|tagihannya|pembayarannya|durasinya|jadwal|kapan selesai|siapa (?:cleaner|petugas)|sudah (?:lunas|bayar)|belum (?:lunas|bayar))(?:\s|[?!.]|$)/.test(question);
+  const requestsOrderDetail =
+    Object.values(fields).some(Boolean) &&
+    (Boolean(directReference) || mentionsOrder ||
+      (fields.cleaner && /\b(?:cleanernya|petugasnya|cleaner saya|petugas saya)\b/.test(question)) ||
+      (previousOrderTopic && shortOrderFollowup));
+  const trackingQuestion =
+    /\b(?:lacak|tracking)\s+(?:(?:posisi|lokasi)\s+)?(?:pesanan|order|booking|cleaner|petugas)(?:ku|nya)?\b/i.test(question) ||
+    /^(?:(?:boo|tolong|cek|sekarang|lagi|kak)\s+)*(?:(?:di\s*mana|posisi|lokasi|eta|kapan|berapa menit).{0,24}(?:cleaner|petugas)|(?:cleaner|petugas)(?:nya|ku)?\b.{0,24}(?:di\s*mana|sampai|tiba|posisi))\b/i.test(question);
   const isPrivate =
     Boolean(directReference) ||
     /(?:status|cek|lacak|tracking|posisi|kapan|sampai|sudah|telat|terlambat|lunas).{0,40}(?:pesanan|order|cleaner|petugas|booking)(?:ku|\s+saya)?|(?:pesanan|order|booking)(?:ku|\s+saya)|(?:sudah|belum)\s+(?:bayar|lunas)|cleaner\s+saya|petugas\s+saya/i.test(
@@ -245,7 +380,7 @@ export async function replyToChat(
     !/promo|diskon|voucher|harga|tarif|biaya|layanan|cleaning|cara (?:booking|bayar|pesan)|tentang cleango/i.test(
       question,
     ) &&
-    /^(?:lalu|terus|bagaimana|gimana|kapan|apakah|yang itu|statusnya|sudah|belum)/i.test(
+    /^(?:lalu|terus|bagaimana|gimana|kapan|apakah|yang (?:itu|tadi)|statusnya|sudah|belum)/i.test(
       question,
     ) &&
     previousQuestions
@@ -268,64 +403,86 @@ export async function replyToChat(
       question,
     );
   const databaseEnabled = getEnv().CHATBOT_DATABASE_ENABLED;
-  const asksOrderCount =
-    /\b(?:berapa|brp|jumlah|total)\b/i.test(question) &&
-    /\b(?:pesanan|order|booking|reservasi)(?:ku)?\b/i.test(question) &&
-    !/\b(?:harga|rupiah|biaya|menit|jam|hari|refund|lama|durasi)\b/i.test(question);
-  if (asksOrderCount) {
+  const previousOrderQuestion = chatSearchText(previousQuestions.at(-1) ?? '');
+  const collection = directReference || position !== null ||
+    (requestsOrderDetail && (fields.full || fields.work || fields.cleaner ||
+      (fields.price && !/\btotal\s+(?:pesanan|order|booking|reservasi)\b/.test(question))))
+    ? null
+    : orderCollectionIntent(question, previousOrderQuestion);
+  const explicitLatest = /\b(?:terbaru|terakhir|paling baru)\b/.test(question);
+  const detailReference = directReference ?? (position === null &&
+    (followupPrivate || trackingQuestion || requestsOrderDetail) && !explicitLatest
+    ? contextReference
+    : undefined);
+  const asksForInstructions = !input.orderReference &&
+    /^(?:(?:hai|boo|kak|tolong)\W+)*(?:cara|(?:bagaimana|gimana)\s+(?:cara|membatalkan|mengubah|membayar|memesan)|apa\s+(?:kebijakan|ketentuan|syarat))\b/.test(question);
+  const personalStatus = (isPrivate || followupPrivate || trackingQuestion || requestsOrderDetail || position !== null) &&
+    !generalStatusQuestion && !asksForInstructions;
+  if (!personalStatus && !collection && /\bqris\b/.test(question) && /\btunai\b/.test(question) && /\b(?:beda|bedanya|perbedaan|bandingkan)\b/.test(question)) {
+    return reply(paymentMethodGuide.text, 'faq', [paymentMethodGuide]);
+  }
+  if (collection && /\b(?:bulan|minggu|tahun)\s+(?:ini|lalu|depan)\b|\b(?:hari ini|kemarin|sejak|tanggal)\b/.test(question)) {
+    return reply('Boo bisa menghitung seluruh riwayat akun berdasarkan status. Untuk rentang tanggal tertentu, silakan periksa riwayat di halaman Pesanan, ya.');
+  }
+  if (collection && collection.kind === 'count') {
     if (!customerId) return reply('Masuk ke akun CleanGo untuk melihat jumlah pesanan Anda.');
     if (!databaseEnabled) return reply(pendingOrderReply);
     try {
       const totals = await countChatOrders(customerId);
-      if (/\b(?:batal|dibatalkan|batalkan|cancel)\b/i.test(question))
-        return reply(`Ada ${totals.cancelled} pesanan dibatalkan pada akun Anda.`, 'order');
-      if (/\b(?:selesai|tuntas)\b/i.test(question))
-        return reply(`Ada ${totals.completed} pesanan selesai pada akun Anda.`, 'order');
-      if (/\b(?:berjalan|aktif|diproses|dikerjakan|berlangsung)\b/i.test(question))
-        return reply(`Ada ${totals.ongoing} pesanan sedang berjalan pada akun Anda.`, 'order');
-      return reply(`Ada ${totals.all} pesanan pada akun Anda.`, 'order');
+      const counts = collection.groups.length
+        ? collection.groups.map((group) => `Ada ${totals[group]} pesanan ${orderGroupLabels[group]} pada akun Anda.`)
+        : [`Ada ${totals.all} pesanan pada akun Anda.`];
+      return reply(counts.join('\n'), 'order');
     } catch {
       return reply('Data jumlah pesanan belum dapat dihubungi. Silakan coba lagi.');
     }
   }
-  const asksOrderHistory =
-    !directReference &&
-    /\b(?:riwayat|daftar|semua)\b/i.test(question) &&
-    /\b(?:pesanan|order|booking|reservasi)(?:ku)?\b/i.test(question);
-  if (asksOrderHistory) {
+  const complaintSources = knowledgeFor(question).filter(
+    (source) => source.id === 'knowledge:complaint',
+  );
+  if (
+    complaintSources.length && !trackingQuestion && !directReference && !collection &&
+    !/\b(?:harga|tarif|promo|status|cek|lacak|tracking)\b/i.test(question)
+  ) {
+    return respondFromSources(complaintSources, complaintSources, []);
+  }
+
+  if (!explicitLatest && collection?.kind === 'list') {
     if (!customerId) return reply('Masuk ke akun CleanGo untuk melihat riwayat pesanan Anda.');
     if (!databaseEnabled) return reply(pendingOrderReply);
-    const page = Number(question.match(/\b(?:halaman|page)\s+([1-9]\d{0,3})\b/i)?.[1] ?? '1');
+    const pageIn = (text: string) => text.match(/\b(?:halaman|page)\s+([1-9]\d{0,3})\b/i)?.[1];
+    const page = Number(pageIn(question) ?? (/^(?:lanjut|berikutnya)[?!. ]*$/.test(question) ? Number(pageIn(previousOrderQuestion) ?? '1') + 1 : 1));
     const pageSize = 5;
     try {
-      const rows = await listChatOrders(customerId, pageSize + 1, (page - 1) * pageSize);
-      if (!rows.length) return reply('Belum ada pesanan pada halaman ini.', 'order');
+      const group = collection ? collection.groups[0] : undefined;
+      if (collection && collection.groups.length > 1)
+        return reply('Pilih satu status untuk daftar, ya. Kamu juga bisa minta jumlah untuk beberapa status sekaligus.');
+      const title = `Riwayat pesanan${group ? ` ${orderGroupLabels[group]}` : ''}`;
+      const offset = (page - 1) * pageSize;
+      const rows = group
+        ? await listChatOrders(customerId, pageSize + 1, offset, undefined, group)
+        : await listChatOrders(customerId, pageSize + 1, offset);
+      if (!rows.length) return reply(
+        page === 1 && group ? `Belum ada pesanan ${orderGroupLabels[group]} pada akun Anda.` : 'Belum ada pesanan pada halaman ini.',
+        'order',
+      );
       const lines = rows.slice(0, pageSize).map(
-        (order) => `- ${order.bookingCode} · ${order.service} · ${orderStatusLabel(order)} · ${order.date} ${order.time} WIB · ${paymentLabel(order)}`,
+        (order, index) => `${offset + index + 1}. ${order.bookingCode} · ${normalizeChatText(order.service)}\n${orderStatusLabel(order)} · ${order.date} ${order.time} WIB · ${paymentLabel(order)}`,
       );
       if (rows.length > pageSize) {
-        lines.push(`\nKetik “riwayat pesanan halaman ${page + 1}” untuk melihat pesanan berikutnya.`);
+        lines.push(`\nKetik “${title.toLowerCase()} halaman ${page + 1}” untuk melihat pesanan berikutnya.`);
       }
-      return reply([`Riwayat pesanan halaman ${page}`, ...lines].join('\n'), 'order');
+      return reply([`${title} halaman ${page}`, ...lines].join('\n\n'), 'order');
     } catch {
       return reply('Riwayat pesanan belum dapat dihubungi. Silakan coba lagi.');
     }
   }
   if (capabilityQuestion) return reply(chatCapabilities(databaseEnabled));
-  const complaintSources = knowledgeFor(question).filter(
-    (source) => source.id === 'knowledge:complaint',
-  );
-  if (
-    complaintSources.length &&
-    !/\b(?:harga|tarif|promo|status|cek|lacak|tracking)\b/i.test(question)
-  ) {
-    return respondFromSources(complaintSources, complaintSources, []);
-  }
   const contextQuestion = chatSearchText(
     [question, ...contextHistory].join(' '),
   );
   if (
-    needsContext(question) &&
+    !personalStatus && needsContext(question) &&
     !contextHistory.length &&
     !directReference &&
     (!knowledgeFor(question).length ||
@@ -380,7 +537,7 @@ export async function replyToChat(
       guidanceIds.includes(source.id),
     );
   if (!databaseEnabled) {
-    if ((isPrivate || followupPrivate) && !generalStatusQuestion)
+    if (personalStatus)
       return reply(pendingOrderReply);
     const sources: ChatSource[] = [];
     if (needsServices)
@@ -409,25 +566,57 @@ export async function replyToChat(
       );
     return respondFromSources(sources, sources, contextHistory);
   }
-  if ((isPrivate || followupPrivate) && !generalStatusQuestion) {
+  if (personalStatus) {
     if (!customerId)
       return reply(
         'Untuk mengecek pesanan pribadi, masuk menggunakan akun pelanggan yang terhubung ke server CleanGo. Sesi demo lokal belum dapat digunakan untuk membaca pesanan server.',
       );
-    const reference =
-      directReference ??
-      [...previousQuestions].reverse().map(orderReferenceIn).find(Boolean);
+    const reference = detailReference;
     try {
-      const order = await findChatOrder(customerId, reference);
+      let order: ChatOrder | null;
+      if (reference || explicitLatest) {
+        order = await findChatOrder(customerId, reference);
+      } else if (position !== null) {
+        if (/^(?:Pilih pesanan yang mau dicek|Riwayat pesanan)/i.test(lastAssistant)) {
+          const line = lastAssistant.split('\n').find((text) => text.startsWith(`${position}. `));
+          const displayedReference = line ? orderReferenceIn(line) : undefined;
+          if (!displayedReference) return reply('Nomor itu tidak ada di daftar terakhir. Pilih nomor yang tampil atau kirim kode pesanan.', 'order');
+          order = await findChatOrder(customerId, displayedReference);
+        } else {
+          const [selected] = await listChatOrders(customerId, 1, position - 1, undefined, 'ongoing');
+          if (!selected) return reply('Pesanan aktif pada urutan itu belum ada. Ketik “riwayat pesanan” untuk melihat daftar lengkap.', 'order');
+          order = selected;
+        }
+      } else {
+        const active = await listChatOrders(customerId, 2, 0, undefined, 'ongoing');
+        if (active.length > 1) {
+          const examples = active.map((item, index) =>
+            `${index + 1}. ${item.bookingCode} · ${normalizeChatText(item.service)}`,
+          ).join('\n');
+          return reply(`Pilih pesanan yang mau dicek:\n\n${examples}\n\nKetik “yang ke-1”, “yang ke-2”, atau kode pesanan.`, 'order');
+        }
+        order = active[0] ?? await findChatOrder(customerId);
+      }
       if (!order)
         return reply(
           'Pesanan tidak ditemukan pada akun Anda. Periksa nomor pesanan di aplikasi. Pesanan yang masih tersimpan lokal belum tersedia di server.',
         );
-      // Deterministic response: no order details, customer ID, or payment data go to Groq.
-      return reply(
-        `Pesanan ${order.bookingCode}${reference ? '' : ' (terbaru pada akun Anda)'}: ${order.service}. Status: ${orderStatusLabel(order)}. Jadwal: ${order.date}, ${order.time} WIB. Pembayaran: ${paymentLabel(order)}.`,
-        'order',
-      );
+      // Transaction and tracking data stay in the server response.
+      const status = orderDetails(order, fields);
+      if (!trackingQuestion || !['departed', 'en_route'].includes(order.status))
+        return reply(status, 'order');
+      try {
+        const snapshot = await getCustomerTrackingSnapshot(customerId, order.bookingCode);
+        const updated = snapshot.locationUpdatedAt
+          ? ` GPS terakhir diperbarui pukul ${jakartaTime.format(new Date(snapshot.locationUpdatedAt))} WIB.`
+          : '';
+        const tracking = snapshot.etaMinutes === null
+          ? snapshot.routeMessage ?? 'ETA belum tersedia.'
+          : `Perkiraan tiba sekitar ${snapshot.etaMinutes} menit lagi.`;
+        return reply(`${status}\n\n${tracking}${updated}\n\nBuka Lacak Pesanan untuk melihat peta.`, 'order');
+      } catch {
+        return reply(`${status}\nData pelacakan belum tersedia. Coba cek kembali di Lacak Pesanan.`, 'order');
+      }
     } catch {
       return reply(
         'Data pesanan belum dapat dihubungi. Coba lagi atau buka Pusat Bantuan; status pesanan tidak berubah.',
