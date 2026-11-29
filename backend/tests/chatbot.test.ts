@@ -15,6 +15,7 @@ const models = vi.hoisted(() => ({
   order: vi.fn(),
   orderCount: vi.fn(),
   orderHistory: vi.fn(),
+  tracking: vi.fn(),
   groq: vi.fn(),
   databaseEnabled: true,
 }));
@@ -42,6 +43,10 @@ vi.mock('../src/modules/chatbot/chatbot.model.js', () => ({
   findChatOrder: models.order,
   countChatOrders: models.orderCount,
   listChatOrders: models.orderHistory,
+}));
+vi.mock('../src/modules/tracking/tracking.controller.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/tracking/tracking.controller.js')>()),
+  getCustomerTrackingSnapshot: models.tracking,
 }));
 vi.mock('../src/modules/chatbot/groq-chat.js', async (original) => ({
   ...(await original<typeof import('../src/modules/chatbot/groq-chat.js')>()),
@@ -100,6 +105,12 @@ beforeEach(() => {
     },
   ]);
   models.order.mockResolvedValue(null);
+  models.orderHistory.mockResolvedValue([]);
+  models.tracking.mockResolvedValue({
+    etaMinutes: null,
+    routeMessage: 'Menunggu lokasi GPS.',
+    locationUpdatedAt: null,
+  });
   models.inclusions.mockResolvedValue([]);
   models.groq.mockResolvedValue(null);
 });
@@ -178,6 +189,36 @@ describe('FAQ menu HTTP contract', () => {
 });
 
 describe('chatbot grounding and access', () => {
+  it.each([
+    ['Bantu buat draf laporan ke admin', 'report-draft', 'Boo belum mengirim laporan ini'],
+    ['Apa saja yang dicek setelah cleaning?', 'service-checklist', 'detail layanan'],
+    ['Saya dapat tautan mencurigakan yang mengaku admin', 'suspicious-contact', 'jangan klik'],
+    ['Gimana cara pakai analisis foto?', 'photo-guide', 'pratinjau foto'],
+    ['Boo ngelag setelah kirim pesan', 'chat-actions', 'Coba lagi'],
+  ])('serves public support without reading account data or calling Groq: %s', async (message, topic, expected) => {
+    for (const enabled of [false, true]) {
+      models.databaseEnabled = enabled;
+      const result = await replyToChat({
+        message,
+        history: [{ role: 'user', content: 'Bagaimana status pesanan saya?' }],
+      }, 44);
+      expect(result.sources).toContainEqual(expect.objectContaining({ id: `knowledge:${topic}` }));
+      expect(result.answer).toContain(expected);
+    }
+    expect(models.order).not.toHaveBeenCalled();
+    expect(models.orderHistory).not.toHaveBeenCalled();
+    expect(models.services).not.toHaveBeenCalled();
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('rejects sensitive material before preparing a public support draft', async () => {
+    const secret = '135790';
+    const result = await replyToChat(input(`Tolong buat draf laporan ke admin. OTP: ${secret}`));
+    expect(result.answer).toContain('Jangan kirim password');
+    expect(result.answer).not.toContain(secret);
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
   it('returns dynamic suggestions from published FAQ and active database services', async () => {
     const response = await request(app).get('/api/customer/chat/suggestions');
     expect(response.status).toBe(200);
@@ -653,11 +694,11 @@ describe('chatbot grounding and access', () => {
       expect(models.groq).not.toHaveBeenCalled();
     },
   );
-  it('describes the live read-only capabilities without claiming GPS access', async () => {
+  it('explains owned-order ETA and directs GPS viewing to the map', async () => {
     const result = await replyToChat(input('Apa saja yang bisa kamu lakuin?'));
     expect(result.answer).toContain('membaca katalog');
-    expect(result.answer).toContain('hanya untuk pesanan milik Anda');
-    expect(result.answer).toContain('Lokasi langsung cleaner belum dibaca');
+    expect(result.answer).toContain('ETA perjalanan yang tersedia untuk pesanan sendiri');
+    expect(result.answer).toContain('Posisi cleaner ditampilkan di halaman Lacak Pesanan');
     expect(result.answer).not.toContain('masih pending');
   });
   it.each([
@@ -1103,6 +1144,183 @@ describe('chat endpoint contract', () => {
 });
 
 describe('customer order counts and history', () => {
+  const qrisOrder = {
+    bookingCode: 'CG-001935', service: 'Deep Cleaning', status: 'awaiting_payment',
+    date: '2026-11-30', time: '09:00', paymentStatus: 'pending', paymentMethod: 'qris',
+  };
+
+  it('reads payment again after it changes and avoids conflicting labels during confirmation', async () => {
+    models.order.mockResolvedValueOnce(qrisOrder)
+      .mockResolvedValueOnce({ ...qrisOrder, paymentStatus: 'paid' })
+      .mockResolvedValueOnce({ ...qrisOrder, paymentStatus: 'paid', status: 'confirmed' });
+    const question = input('Status pesanan CG-001935?');
+    expect((await replyToChat(question, 7)).answer).toContain('QRIS, Menunggu pembayaran');
+    const paid = await replyToChat(question, 7);
+    expect(paid.answer).toContain('QRIS, Lunas');
+    expect(paid.answer).not.toContain('Menunggu pembayaran');
+    expect((await replyToChat(question, 7)).answer).toContain('Dikonfirmasi');
+    expect(models.order).toHaveBeenCalledTimes(3);
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('keeps the account and status filter through an active list and its next page', async () => {
+    models.orderHistory.mockResolvedValue(Array.from({ length: 6 }, (_, index) => ({ ...qrisOrder, bookingCode: `CG-100${index}`, status: 'confirmed', paymentStatus: 'paid' })));
+    const first = await replyToChat(input('Pesanan saya yang aktif mana saja?'), 7);
+    expect(first.answer).toContain('CG-1004');
+    expect(first.answer).not.toContain('CG-1005');
+    expect(first.answer).toContain('riwayat pesanan sedang berjalan halaman 2');
+    expect(models.orderHistory).toHaveBeenLastCalledWith(7, 6, 0, undefined, 'ongoing');
+    await replyToChat({ message: 'halaman 2', history: [{ role: 'user', content: 'Pesanan saya yang aktif mana saja?' }] }, 7);
+    expect(models.orderHistory).toHaveBeenLastCalledWith(7, 6, 5, undefined, 'ongoing');
+    expect(models.order).not.toHaveBeenCalled();
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('reads aggregate follow-ups while sending a cancellation guide to FAQ', async () => {
+    models.orderCount.mockResolvedValue({ ongoing: 2, cancelled: 0, completed: 4, all: 6 });
+    const followup = await replyToChat({ message: 'Kalau yang slesai?', history: [{ role: 'user', content: 'Pesanan saya ada brp yang aktif?' }] }, 7);
+    expect(followup.answer).toContain('Ada 4 pesanan selesai');
+    const mixed = await replyToChat(input('Brp psnan yang saya batalin dan bagaimana cara refund?'), 7);
+    expect(mixed.answer).toContain('Ada 0 pesanan dibatalkan');
+    expect(mixed.answer).toContain('Untuk pengajuan refund');
+    models.orderCount.mockClear();
+    models.faqs.mockResolvedValue([{ id: '3', question: 'Bagaimana cara membatalkan pesanan?', answer: 'Buka menu bantuan untuk panduan pembatalan.', published: true }]);
+    expect((await replyToChat(input('Bagaimana cara membatalkan pesanan saya?'), 7)).answer).toContain('Buka menu bantuan');
+    expect(models.orderCount).not.toHaveBeenCalled();
+    expect(models.orderHistory).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes an unavailable database from a count of zero', async () => {
+    models.orderCount.mockRejectedValueOnce(new Error('db unavailable'));
+    const result = await replyToChat(input('Berapa pesanan saya yang batal?'), 7);
+    expect(result.answer).toContain('belum dapat dihubungi');
+    expect(result.answer).not.toContain('Ada 0');
+    expect(models.faqs).not.toHaveBeenCalled();
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('answers personal status for the active booking without showing history', async () => {
+    models.orderHistory.mockResolvedValue([qrisOrder]);
+    const result = await replyToChat(input('Bagaimana status pesanan saya?'), 7);
+    expect(result.answer).toContain(qrisOrder.bookingCode);
+    expect(result.answer).not.toContain('Riwayat pesanan');
+    expect(models.orderHistory).toHaveBeenCalledWith(7, 2, 0, undefined, 'ongoing');
+    expect(models.faqs).not.toHaveBeenCalled();
+  });
+
+  it('uses the active-order position, while preserving actual booking references', async () => {
+    models.orderHistory.mockResolvedValue([qrisOrder]);
+    const result = await replyToChat(input('status pesanan saya yang ke 1'), 7);
+    expect(result.answer).toContain(qrisOrder.bookingCode);
+    expect(models.orderHistory).toHaveBeenCalledWith(7, 1, 0, undefined, 'ongoing');
+    await replyToChat(input('status pesanan ke-2'), 7);
+    expect(models.orderHistory).toHaveBeenLastCalledWith(7, 1, 1, undefined, 'ongoing');
+    await replyToChat(input('detail pesanan saya yang pertama'), 7);
+    expect(models.orderHistory).toHaveBeenLastCalledWith(7, 1, 0, undefined, 'ongoing');
+    expect(models.order).not.toHaveBeenCalled();
+  });
+
+  it('reads fresh owned details for a follow-up and lays them out in sections', async () => {
+    const order = {
+      ...qrisOrder, service: 'Cuci Sepeda', status: 'in_progress', paymentMethod: 'cash',
+      servicePrice: 60000, platformFee: 5000, discountAmount: 10000,
+      totalAmount: 55000, serviceDurationMinutes: 45,
+      startedAtMs: Date.parse('2026-11-29T02:00:00Z'), cleanerName: 'Petugas Uji',
+    };
+    models.order.mockResolvedValue(order);
+    const first = await replyToChat(input('pesanan yang CG-001935'), 7);
+    const history = [
+      { role: 'user', content: 'pesanan yang CG-001935' },
+      { role: 'assistant', content: first.answer },
+    ] as const;
+    const detail = await replyToChat({ message: 'detil pesanan nya gimana', history: [...history] }, 7);
+    expect(detail.source).toBe('order');
+    expect(detail.answer).toContain('Cuci Sepeda\n\nStatus: Sedang dikerjakan');
+    expect(detail.answer).toMatch(/Total pesanan: Rp\s*55\.000/);
+    expect(detail.answer).toContain('Durasi layanan: 45 menit');
+    expect(detail.answer).toContain('Perkiraan selesai: 2026-11-29, 09.45 WIB');
+    expect(detail.answer).toContain('Tunai, dibayar di lokasi');
+    expect(models.order).toHaveBeenLastCalledWith(7, 'CG-001935');
+    expect(models.faqs).not.toHaveBeenCalled();
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a numbered option from the last displayed list against account ownership', async () => {
+    const result = await replyToChat({
+      message: 'yang ke-2',
+      history: [
+        { role: 'user', content: 'status pesanan saya' },
+        { role: 'assistant', content: 'Pilih pesanan yang mau dicek:\n\n1. CG-001935 · Sepeda\n2. CG-001936 · Rumah' },
+      ],
+    }, 7);
+    expect(models.order).toHaveBeenCalledWith(7, 'CG-001936');
+    expect(result.answer).toContain('tidak ditemukan pada akun Anda');
+    expect(models.orderHistory).not.toHaveBeenCalled();
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('tracks an owned order from the previous booking reference', async () => {
+    models.order.mockResolvedValue({ ...qrisOrder, status: 'en_route', paymentStatus: 'paid' });
+    models.tracking.mockResolvedValue({
+      etaMinutes: 7,
+      routeMessage: null,
+      locationUpdatedAt: '2026-11-29T01:43:00.000Z',
+    });
+    const result = await replyToChat({
+      message: 'lagi dimana cleaner nya',
+      history: [{ role: 'user', content: 'Status pesanan CG-001935?' }],
+    }, 7);
+    expect(result.answer).toContain('7 menit lagi');
+    expect(result.answer).toContain('08.43 WIB');
+    expect(models.order).toHaveBeenCalledWith(7, 'CG-001935');
+    expect(models.tracking).toHaveBeenCalledWith(7, 'CG-001935');
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('asks for a choice when multiple owned orders can be tracked', async () => {
+    models.orderHistory.mockResolvedValue([
+      qrisOrder,
+      { ...qrisOrder, bookingCode: 'CG-001936' },
+    ]);
+    const result = await replyToChat(input('Lacak pesanan saya'), 7);
+    expect(result.answer).toContain('CG-001935');
+    expect(result.answer).toContain('CG-001936');
+    expect(models.tracking).not.toHaveBeenCalled();
+  });
+
+  it('never asks for GPS if the order cannot be found under the account', async () => {
+    const result = await replyToChat(input('Lacak pesanan CG-001935'), 7);
+    expect(result.answer).toContain('Pesanan tidak ditemukan pada akun Anda');
+    expect(models.tracking).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['confirmed', 'Dikonfirmasi (booking terjadwal)'],
+    ['assigned', 'Ditugaskan, menunggu cleaner berangkat'],
+    ['departed', 'Ditugaskan & Berangkat'],
+    ['en_route', 'Cleaner dalam perjalanan'],
+    ['in_progress', 'Sedang dikerjakan'],
+    ['completed', 'Selesai'],
+  ])('reads the latest stage %s from the owned booking', async (status, label) => {
+    models.order.mockResolvedValue({
+      ...qrisOrder,
+      date: '2099-11-30',
+      status,
+      paymentStatus: 'paid',
+    });
+    const result = await replyToChat(input('Status pesanan CG-001935'), 7);
+    expect(result.answer).toContain(`Status: ${label}`);
+    expect(models.groq).not.toHaveBeenCalled();
+  });
+
+  it('explains QRIS versus cash without looking up an order or relying on generic FAQ', async () => {
+    const result = await replyToChat(input('Apa bedanya bayar QRIS sama tunai?'), 7);
+    expect(result.answer).toContain('bayar langsung kepada petugas');
+    expect(result.answer).toContain('ikuti instruksi pembayaran di aplikasi');
+    expect(models.order).not.toHaveBeenCalled();
+    expect(models.faqs).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['pesanan saya sekarang ada brp yang sedang berjalan', 'Ada 2 pesanan sedang berjalan'],
     ['berapa pesanan yang sudah saya batalkan', 'Ada 3 pesanan dibatalkan'],

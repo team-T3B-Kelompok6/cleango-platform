@@ -358,7 +358,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')(
     it('tanpa reference mengambil pesanan terbaru; payment nullable', async () => {
       const latest = await repo.findChatOrder(activeUserId);
 
-      expect(latest).toEqual({
+      expect(latest).toMatchObject({
         bookingCode: newerCode,
         service: serviceName,
         status: 'awaiting_payment',

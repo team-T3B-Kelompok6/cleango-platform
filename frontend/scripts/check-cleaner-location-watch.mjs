@@ -24,108 +24,135 @@ function load(relative, require = () => ({}), globals = {}) {
   })(require, mod, mod.exports);
   return mod.exports;
 }
-const { watchLocation } = load('features/cleaner/hooks/locationWatch.ts');
-let success,
-  failure,
-  cleared = 0,
-  sent = [],
-  errors = [],
-  notices = 0;
-let time = 10000,
-  allowed = true,
-  pending,
-  rejectNext = false;
-const stop = watchLocation({
-  geolocation: {
-    watchPosition: (ok, fail, options) => {
-      success = ok;
-      failure = fail;
-      assert.equal(options.maximumAge, 30000);
-      assert.equal(options.timeout, 60000);
-      assert.equal(options.enableHighAccuracy, true);
-      return 7;
-    },
-    clearWatch: (id) => {
-      assert.equal(id, 7);
-      cleared++;
-    },
+const timers = new Map();
+let nextTimerId = 0;
+const { watchLocation } = load('features/cleaner/hooks/locationWatch.ts', undefined, {
+  setTimeout(callback) {
+    timers.set(++nextTimerId, callback);
+    return nextTimerId;
   },
-  canSend: () => allowed,
-  now: () => time,
-  send: async (coords) => {
-    sent.push(coords);
-    if (rejectNext) throw Error('offline');
-    if (pending) await pending;
+  clearTimeout(id) {
+    timers.delete(id);
   },
-  onError: (message, stopped) => errors.push([message, stopped]),
-  onSent: () => notices++,
 });
-const position = (latitude, longitude, timestamp = time) => ({
-  coords: { latitude, longitude },
+let time = 100_000;
+const position = (latitude, longitude, timestamp = time, accuracy = 50) => ({
+  coords: { latitude, longitude, accuracy },
   timestamp,
 });
-await success(position(1, 2));
-assert.equal(sent[0].capturedAt, time, 'GPS acquisition time survives upload');
-await success(position(3, 4));
-assert.equal(sent.length, 1, 'successful fixes throttled to 10 seconds');
+
+function watcher(send, canSend = () => true) {
+  const attempts = [];
+  const cleared = [];
+  const errors = [];
+  let notices = 0;
+  const stop = watchLocation({
+    geolocation: {
+      watchPosition(ok, fail, options) {
+        attempts.push({ ok, fail, options });
+        return attempts.length;
+      },
+      clearWatch(id) {
+        cleared.push(id);
+      },
+    },
+    canSend,
+    send,
+    now: () => time,
+    onError: (message, stopped) => errors.push([message, stopped]),
+    onSent: () => notices++,
+  });
+  return { attempts, cleared, errors, stop, count: () => notices };
+}
+
+const sent = [];
+let pending;
+let allowed = true;
+let rejectNext = false;
+const normal = watcher(async (coordinates) => {
+  sent.push(coordinates);
+  if (rejectNext) throw Error('offline');
+  if (pending) await pending;
+}, () => allowed);
+assert.equal(normal.attempts[0].options.enableHighAccuracy, false);
+await normal.attempts[0].ok(position(1, 2));
+assert.equal(sent[0].capturedAt, time);
+assert.deepEqual(normal.cleared, [1]);
+const precise = normal.attempts[1];
+assert.equal(precise.options.enableHighAccuracy, true);
+await precise.ok(position(3, 4));
+assert.equal(sent.length, 1, 'successful fixes throttled across watcher changes');
+assert.equal(timers.size, 1, 'fresh fix is kept until the upload interval');
+await precise.ok(position(3, 4));
+assert.equal(timers.size, 1, 'only the latest fix is queued');
 time += 10000;
-await success(position(91, 4));
-await success(position(NaN, 4));
-assert.equal(sent.length, 1, 'invalid fixes rejected');
-await success(position(3, 4, time - 30001));
-assert.match(errors.at(-1)[0], /sudah usang/);
-assert.equal(sent.length, 1, 'cached stale fixes rejected');
+await precise.ok(position(3, 4));
+assert.equal(sent.length, 2, 'a fresh reading replaces the queued one');
+time += 10000;
+await precise.ok(position(91, 4));
+await precise.ok(position(3, 4, time - 30001));
+assert.match(normal.errors.at(-1)[0], /sudah usang/);
 allowed = false;
-await success(position(3, 4));
-assert.equal(sent.length, 1, 'foreground action reserves sender');
+await precise.ok(position(3, 4));
+assert.equal(sent.length, 2, 'foreground action reserves sender');
 allowed = true;
 rejectNext = true;
-await success(position(3, 4));
-assert.equal(errors.at(-1)[0], 'offline');
+await precise.ok(position(3, 4));
+assert.match(normal.errors.at(-1)[0], /belum terkirim.*offline/);
 rejectNext = false;
 let resolve;
-pending = new Promise((done) => {
-  resolve = done;
-});
-const inFlight = success(position(5, 6));
-await success(position(7, 8));
-assert.equal(
-  sent.length,
-  3,
-  'GPS requests never overlap; failed send does not throttle',
-);
-failure({ code: 2 });
-assert.match(errors.at(-1)[0], /tidak tersedia/);
-failure({ code: 3 });
-assert.match(errors.at(-1)[0], /kehabisan waktu/);
-assert.equal(cleared, 0, 'unavailable/timeout keep watcher alive');
-stop();
+pending = new Promise((done) => { resolve = done; });
+const inFlight = precise.ok(position(5, 6));
+await precise.ok(position(7, 8));
+assert.equal(sent.length, 4, 'updates never overlap and failed uploads do not throttle');
+precise.fail({ code: 3 });
+assert.match(normal.errors.at(-1)[0], /akurasi standar/);
+assert.deepEqual(normal.cleared, [1, 2]);
+assert.equal(normal.attempts[2].options.enableHighAccuracy, false);
+await precise.ok(position(7, 8));
+assert.equal(sent.length, 4, 'callback from stopped watcher is ignored');
+normal.stop();
 resolve();
 await inFlight;
-assert.equal(notices, 1, 'stopped watcher ignores late completion');
-await success(position(9, 10));
-assert.equal(sent.length, 3);
-stop();
-assert.equal(cleared, 1, 'stop remains idempotent');
+assert.equal(normal.count(), 2, 'manual stop ignores late acknowledgement');
+normal.stop();
+assert.deepEqual(normal.cleared, [1, 2, 3]);
+assert.equal(timers.size, 0, 'stop clears the pending upload');
 
-let denied;
-watchLocation({
-  geolocation: {
-    watchPosition: (_ok, fail) => {
-      denied = fail;
-      return 7;
-    },
-    clearWatch: () => cleared++,
-  },
-  canSend: () => true,
-  send: async () => {},
-  onSent: () => {},
-  onError: (message, stopped) => errors.push([message, stopped]),
-});
-denied({ code: 1 });
-assert.equal(cleared, 2);
-assert.equal(errors.at(-1)[1], true);
-assert.match(errors.at(-1)[0], /ditolak/);
+const recovered = [];
+let busy = true;
+const blocked = watcher(async (fix) => recovered.push(fix), () => !busy);
+const onlyFix = position(1, 2);
+await blocked.attempts[0].ok(onlyFix);
+assert.equal(recovered.length, 0);
+busy = false;
+await [...timers.values()][0]();
+assert.equal(recovered[0].capturedAt, onlyFix.timestamp, 'the only usable fix survives a busy portal');
+blocked.stop();
+
+const timeout = watcher(async () => assert.fail('no fix should be sent'));
+timeout.attempts[0].fail({ code: 3 });
+assert.equal(timeout.attempts[1].options.enableHighAccuracy, true);
+timeout.attempts[1].fail({ code: 3 });
+assert.deepEqual(timeout.cleared, [1, 2]);
+assert.match(timeout.errors.at(-1)[0], /Coba Lagi/);
+assert.equal(timeout.errors.at(-1)[1], true);
+
+const poorFix = watcher(async () => assert.fail('poor fix must not be sent'));
+await poorFix.attempts[0].ok(position(1, 2, time, 1000));
+assert.match(poorFix.errors.at(-1)[0], /belum cukup akurat/);
+for (let index = 0; index < 3; index++) {
+  await poorFix.attempts[1].ok(position(1, 2, time, 1000));
+}
+assert.equal(poorFix.errors.at(-1)[1], true);
+assert.deepEqual(poorFix.cleared, [1, 2]);
+
+const denied = watcher(async () => assert.fail('denied GPS should not send'));
+denied.attempts[0].fail({ code: 1 });
+assert.equal(denied.attempts.length, 1);
+assert.deepEqual(denied.cleared, [1]);
+assert.equal(denied.errors.at(-1)[1], true);
+assert.match(denied.errors.at(-1)[0], /ditolak/);
 
 // Minimal hook harness, same transpile/VM approach as existing checks.
 const slots = [],
@@ -138,7 +165,7 @@ const hooks = {
     return [
       slots[index],
       (value) => {
-        slots[index] = value;
+        slots[index] = typeof value === 'function' ? value(slots[index]) : value;
       },
     ];
   },
@@ -157,13 +184,12 @@ const hooks = {
     }
   },
 };
-const jsx = (type, props) => ({ type, props });
-let gps,
-  stopped = 0,
-  posts = [],
-  postResolvers = [],
-  unique = 0;
+let gps;
+let stopped = 0;
+let unique = 0;
 let secure = false;
+const posts = [];
+const postResolvers = [];
 const task = {
   stage: 'assigned',
   demo: false,
@@ -176,136 +202,139 @@ const task = {
   photos: [],
   orderId: '1',
 };
-const { CleanerPortal } = load(
-  'features/cleaner/components/CleanerPortal.tsx',
+const globals = {
+  window: {
+    get isSecureContext() {
+      return secure;
+    },
+    parent: { postMessage: () => {} },
+    location: { origin: 'https://example.test' },
+  },
+  navigator: { geolocation: {} },
+  setInterval: () => 1,
+  clearInterval: () => {},
+  AbortController,
+  AbortSignal,
+  fetch: (_url, options) => {
+    posts.push(JSON.parse(options.body));
+    return new Promise((resolve) => postResolvers.push(resolve));
+  },
+};
+const cleanerApi = load(
+  'features/cleaner/api/cleanerClientApi.ts',
+  undefined,
+  globals,
+);
+const { useCleanerTask } = load(
+  'features/cleaner/hooks/useCleanerTask.ts',
   (id) => {
     if (id === 'react') return hooks;
-    if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
-    if (id === './location-watch')
+    if (id === './locationWatch')
       return {
         watchLocation: (options) => {
           gps = options;
           return () => stopped++;
         },
       };
+    if (id === '../api/cleanerClientApi') return cleanerApi;
+    if (id === '@/lib/cleaner/format')
+      return { requestKey: () => `gps-key-${++unique}` };
     if (id === '@/lib/order-flow') return { orderTimeText: () => '09:00' };
-    if (id === '@/lib/display') return { displayId: (id) => id };
-    if (id === '@/types/cleaner') return { stageLabels: {} };
+    if (id === '@/lib/whatsapp') return { whatsappLink: () => null };
     return {};
   },
-  {
-    window: {
-      get isSecureContext() {
-        return secure;
-      },
-      parent: { postMessage: () => {} },
-      location: { origin: 'https://example.test' },
-    },
-    navigator: { geolocation: {} },
-    crypto: { randomUUID: () => `key-${++unique}` },
-    setInterval: () => 1,
-    clearInterval: () => {},
-    AbortController,
-    AbortSignal,
-    fetch: (_url, options) => {
-      posts.push(JSON.parse(options.body));
-      return new Promise((resolve) => postResolvers.push(resolve));
-    },
-  },
+  globals,
 );
-const render = () => {
+
+function render() {
   cursor = 0;
-  const tree = CleanerPortal({ initial: task, token: 'test' });
+  const panel = useCleanerTask({ initial: task, token: 'test' });
   while (effects.length) effects.shift()();
-  return tree;
-};
-function nodes(tree, predicate) {
-  if (!tree || typeof tree !== 'object') return [];
-  if (Array.isArray(tree))
-    return tree.flatMap((child) => nodes(child, predicate));
-  return [
-    ...(predicate(tree) ? [tree] : []),
-    ...nodes(tree.props?.children, predicate),
-  ];
+  return panel;
 }
-function button(tree, text) {
-  return nodes(
-    tree,
-    (node) =>
-      node.type === 'button' &&
-      JSON.stringify(node.props.children).includes(text),
-  )[0];
-}
+
 const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
-let tree = render();
-button(tree, 'Mulai Berbagi').props.onClick();
-tree = render();
-assert.match(JSON.stringify(tree), /HTTPS atau localhost/);
+const failRequest = () => postResolvers.shift()({
+  ok: false,
+  status: 503,
+  json: async () => ({ message: 'offline' }),
+});
+async function depart(panel) {
+  const pending = panel.perform('depart');
+  await settle();
+  assert.equal(posts.at(-1).kind, 'depart');
+  postResolvers.shift()({
+    ok: true,
+    json: async () => ({ data: { ...task, stage: 'en_route' } }),
+  });
+  await pending;
+  return render();
+}
+
+let panel = render();
+assert.equal(panel.canShare, false, 'no real GPS before departure');
+panel = await depart(panel);
+assert.match(panel.gpsError, /HTTPS atau localhost/);
 assert.equal(gps, undefined, 'HTTP LAN cannot start GPS');
+for (const slot of slots) slot?.cleanup?.();
+slots.length = 0;
+
 secure = true;
-button(tree, 'Mulai Berbagi').props.onClick();
-tree = render();
+panel = await depart(render());
+assert.equal(panel.sharing, true, 'departure starts sharing from the new stage');
 assert.ok(gps);
-const first = gps.send({ latitude: 1, longitude: 2 });
-postResolvers.shift()({
-  ok: false,
-  status: 503,
-  json: async () => ({ message: 'offline' }),
-});
-await assert.rejects(first, /offline/);
-const second = gps.send({ latitude: 3, longitude: 4 });
-assert.notEqual(
-  posts[0].key,
-  posts[1].key,
-  'new coordinate never reuses failed key',
-);
-button(tree, 'Berangkat Sekarang').props.onClick();
-assert.equal(posts.length, 2, 'depart waits for GPS request');
-assert.equal(
-  gps.canSend(),
-  false,
-  'depart reserves request slot before awaiting GPS',
-);
-postResolvers.shift()({
-  ok: false,
-  status: 503,
-  json: async () => ({ message: 'offline' }),
-});
-await assert.rejects(second);
-await settle();
-assert.equal(posts.at(-1).kind, 'depart', 'GPS failure cannot swallow depart');
+
+const timedOutWatcher = gps;
+gps.onError('GPS kehabisan waktu. Pilih Coba Lagi.', true);
+panel = render();
+assert.equal(panel.sharing, false);
+panel.retryLocation();
+panel = render();
+assert.equal(panel.sharing, true);
+assert.notEqual(gps, timedOutWatcher);
+assert.match(panel.gpsNotice, /Mencari lokasi/);
+
+const confirmed = gps.send({ latitude: 1, longitude: 2, capturedAt: 500 });
 postResolvers.shift()({
   ok: true,
-  json: async () => ({ data: { ...task, stage: 'en_route' } }),
+  json: async () => ({ data: {
+    ...task,
+    stage: 'en_route',
+    location: { latitude: 1, longitude: 2, updatedAt: '2026-11-29T01:43:00Z' },
+  } }),
 });
-await settle();
-tree = render();
-const third = gps.send({ latitude: 5, longitude: 6 });
-button(tree, 'Saya Sudah Tiba').props.onClick();
+await confirmed;
+panel = render();
+assert.equal(panel.task.location.updatedAt, '2026-11-29T01:43:00Z');
+
+const first = gps.send({ latitude: 1, longitude: 2, capturedAt: 1000 });
+const firstKey = posts.at(-1).key;
+assert.equal(posts.at(-1).capturedAt, 1000);
+failRequest();
+await assert.rejects(first, /offline/);
+
+const second = gps.send({ latitude: 3, longitude: 4, capturedAt: 2000 });
+assert.notEqual(posts.at(-1).key, firstKey, 'new fix gets a new key');
+const arriving = panel.perform('arrive');
 assert.ok(stopped, 'arrival clears watcher immediately');
-assert.equal(posts.length, 4, 'arrival waits for in-flight location');
-postResolvers.shift()({
-  ok: false,
-  status: 503,
-  json: async () => ({ message: 'offline' }),
-});
-await assert.rejects(third);
+assert.equal(posts.at(-1).kind, 'location', 'arrival waits for in-flight GPS');
+assert.equal(gps.canSend(), false, 'arrival reserves the request slot');
+failRequest();
+await assert.rejects(second, /offline/);
 await settle();
 assert.equal(posts.at(-1).kind, 'arrive', 'GPS failure cannot swallow arrival');
-postResolvers.shift()({
-  ok: false,
-  status: 503,
-  json: async () => ({ message: 'offline' }),
-});
-await settle();
-tree = render();
-button(tree, 'Mulai Berbagi').props.onClick();
-tree = render();
-button(tree, 'Hentikan Berbagi').props.onClick();
+failRequest();
+await arriving;
+
+panel = render();
+panel.shareLocation();
+panel = render();
+assert.equal(panel.sharing, true);
+panel.shareLocation();
 render();
 assert.ok(stopped >= 2, 'explicit stop cleans watcher');
 console.log(
-  'PASS: GPS throttle, validation, no overlap, errors, cleanup, HTTPS gate, fresh keys, depart/arrive priority.',
+  'PASS: GPS fallback and timeout, secure origin, manual retry, saved location, and arrival while sending.',
 );

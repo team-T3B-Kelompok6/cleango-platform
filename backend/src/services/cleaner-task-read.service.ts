@@ -60,7 +60,7 @@ export async function listActiveAssignments(): Promise<TaskRow[]> {
 
 export async function findCustomerTask(
   customerId: number,
-  bookingId: number,
+  bookingId: number | string,
 ): Promise<TaskRow | null> {
   const record = await repository.findCustomerTask(customerId, bookingId);
   return record ? toTaskRow(record) : null;

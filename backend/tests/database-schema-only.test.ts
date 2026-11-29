@@ -77,6 +77,7 @@ describe('Putra schema-only migration', () => {
     );
     const categoryPromotion = queries.filter((sql) => sql.includes('SELECT DISTINCT f.category'));
     expect(categoryPromotion).toHaveLength(0);
+    expect(queries.some((sql) => /^UPDATE cleango\.bookings\b/i.test(sql))).toBe(false);
     expect(queries.some((sql) => /INSERT INTO (?:cleango\.)?(?:users|services|cleaners|faqs)\b|ON DUPLICATE KEY UPDATE|DROP TABLE|DELETE FROM/i.test(sql))).toBe(false);
     expect(
       queries.some((sql) =>
@@ -117,6 +118,18 @@ describe('Putra schema-only migration', () => {
     expect(queries.some((sql) => sql.includes('INSERT INTO users'))).toBe(true);
     expect(queries.some((sql) => sql.includes('INSERT INTO services'))).toBe(true);
     expect(db.end).toHaveBeenCalledOnce();
+  });
+
+  it('backfills old booking durations only when requested', async () => {
+    vi.stubGlobal('process', {
+      ...process,
+      argv: ['node', 'apply-database.mjs', '--backfill-booking-duration'],
+    });
+    const migration = '../scripts/apply-database.mjs';
+    await import(migration);
+    const queries = db.query.mock.calls.map(([sql]) => String(sql));
+    expect(queries.some((sql) => /^UPDATE cleango\.bookings\b/i.test(sql))).toBe(true);
+    expect(queries.some((sql) => /INSERT INTO users/i.test(sql))).toBe(false);
   });
 
   it('refuses another database before opening a connection', async () => {

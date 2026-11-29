@@ -121,6 +121,7 @@ export async function chat(
       request.user.id > 0
         ? request.user.id
         : undefined;
+    response.set('Cache-Control', 'no-store');
     response.status(200).json({ data: await replyToChat(input, customerId) });
   } catch (error) {
     next(error);

@@ -1,6 +1,7 @@
 'use client';
 import { useCleanerTask } from '../hooks/useCleanerTask';
-import { date } from '@/lib/cleaner/format';
+import { Button } from '@/components/ui';
+import { date, time } from '@/lib/cleaner/format';
 import {
   ActionFooter,
   AssignedPanel,
@@ -31,6 +32,32 @@ export function CleanerPortal({
     >
       <CleanerHeader assigned={assigned} completed={completed} />
       <div className="flex flex-col gap-14 px-16 py-18">
+        {!task.demo && (panel.canShare || panel.sharing) && (
+          <section
+            aria-label="Status berbagi lokasi"
+            className="rounded-md border border-line bg-surface-soft px-15 py-13 text-sm text-ink"
+          >
+            <p role={panel.gpsError ? 'alert' : 'status'}>
+              {panel.gpsError || panel.gpsNotice || 'Berbagi lokasi belum aktif.'}
+            </p>
+            {task.location && (
+              <p className="mt-4 text-xs text-ink-muted">
+                Lokasi terakhir tersimpan pukul {time(task.location.updatedAt)}
+              </p>
+            )}
+            {panel.gpsError && panel.canShare && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="mt-8"
+                disabled={Boolean(panel.busy)}
+                onClick={panel.retryLocation}
+              >
+                Coba Lagi
+              </Button>
+            )}
+          </section>
+        )}
         {assigned ? (
           <AssignedPanel
             task={task}
@@ -82,7 +109,7 @@ export function CleanerPortal({
             tidak dijamin. Berbagi berhenti saat tiba atau tugas berakhir.
           </p>
         )}
-        {(panel.error || panel.gpsError) && (
+        {(panel.error || (task.demo && panel.gpsError)) && (
           <p
             ref={panel.errorMessage}
             role="alert"
@@ -91,7 +118,7 @@ export function CleanerPortal({
             {panel.error || panel.gpsError}
           </p>
         )}
-        {panel.gpsNotice && !panel.gpsError && (
+        {task.demo && panel.gpsNotice && !panel.gpsError && (
           <p
             role="status"
             className="rounded-md border border-line-strong bg-accent-soft px-15 py-13 text-base leading-[1.7] text-accent"

@@ -54,22 +54,24 @@ export function AssignedPanel({
           <p className="text-xs leading-[1.7] break-words text-ink-muted">
             {sharing
               ? 'GPS HP sedang berbagi lokasi secara berkala ke admin dan pelanggan. Browser harus tetap terbuka (tidak ada jaminan berjalan di latar belakang).'
-              : 'Bagikan lokasi saat siap berangkat. Konfirmasikan kedatangan melalui tombol di halaman tugas.'}
+              : 'Tekan Berangkat saat siap, lalu izinkan akses lokasi di browser. Biarkan halaman tugas tetap terbuka selama perjalanan.'}
           </p>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="mt-10 border-warning-line bg-warning-soft text-warning hover:bg-warning-soft"
-            disabled={!!busy}
-            onClick={onShare}
-          >
-            <UiIcon name="pin" />
-            {busy === 'location'
-              ? 'Memperbarui lokasi…'
-              : sharing
-                ? 'Hentikan Berbagi Lokasi'
-                : 'Mulai Berbagi Lokasi GPS'}
-          </Button>
+          {task.demo && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="mt-10 border-warning-line bg-warning-soft text-warning hover:bg-warning-soft"
+              disabled={!!busy}
+              onClick={onShare}
+            >
+              <UiIcon name="pin" />
+              {busy === 'location'
+                ? 'Memperbarui lokasi…'
+                : sharing
+                  ? 'Hentikan Berbagi Lokasi'
+                  : 'Mulai Berbagi Lokasi GPS'}
+            </Button>
+          )}
         </div>
       </section>
 

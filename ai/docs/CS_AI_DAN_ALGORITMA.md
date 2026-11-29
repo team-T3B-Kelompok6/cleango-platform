@@ -1,6 +1,6 @@
 # CleanGo: CS AI dan estimasi tanpa ML
 
-Revisi aktif 25 Oktober 2026. Dua fokus saja: CS AI, serta penggantian estimasi ML dengan algoritma biasa. Tidak ada implementasi foto/kekotoran/harga otomatis dalam revisi ini.
+Boo menangani customer service dengan Groq. Analisis foto, jika diaktifkan, hanya menilai kekotoran dan kerapian visual. Harga mengikuti aturan layanan. Estimasi operasional memakai algoritma di Express.
 
 ## 1. Alur customer service
 
@@ -8,10 +8,10 @@ Flutter membuka halaman **Boo · CS AI** dengan komponen dan riwayat percakapan 
 
 Alur pesan: Flutter → `POST /api/customer/chat` di Express → validasi pesan/sesi → pemilihan sumber resmi → Groq → validasi jawaban → Flutter.
 
-- `backend/src/lib/chatbot.ts`: memilih konteks dan sumber sesuai pertanyaan. Keluhan diarahkan ke prosedur keluhan, bukan otomatis dianggap sedang membeli layanan atau meminta status pribadi.
-- `backend/src/lib/chatbot-knowledge.ts`: panduan aplikasi dan bantuan umum. Tidak menyimpan nilai pengganti harga, promo, atau status pesanan.
-- `backend/src/lib/groq-chat.ts`: prompt peran CS AI, panggilan Groq, fallback model, minimisasi data, dan pemeriksaan jawaban. Temperatur tetap rendah (`0.2`); bukan jaminan kebenaran.
-- `backend/src/model/chatbot.model.ts`: pembacaan promo dan pesanan dengan SQL terparameterisasi. Pesanan difilter berdasarkan pelanggan yang terautentikasi. Detail pribadi tidak dikirim ke LLM.
+- `backend/src/modules/chatbot/chatbot.ts`: memilih konteks dan sumber sesuai pertanyaan. Keluhan diarahkan ke prosedur keluhan, bukan otomatis dianggap sedang membeli layanan atau meminta status pribadi.
+- `backend/src/modules/chatbot/chatbot-knowledge.ts`: panduan aplikasi dan bantuan umum. Tidak menyimpan nilai pengganti harga, promo, atau status pesanan.
+- `backend/src/modules/chatbot/groq-chat.ts`: prompt peran CS AI, panggilan Groq, fallback model, minimisasi data, dan pemeriksaan jawaban.
+- `backend/src/modules/chatbot/chatbot.model.ts`: pembacaan promo dan pesanan dengan SQL terparameterisasi. Pesanan difilter berdasarkan pelanggan yang terautentikasi. Detail pribadi tidak dikirim ke LLM.
 - Flutter `lib/features/chatbot/`: mengirim pesan, menampilkan jawaban backend, dan mempertahankan riwayat lokal terpisah per sesi.
 
 CS menjawab dengan empati dan meminta satu klarifikasi yang berguna jika perlu. Untuk keputusan sensitif atau provider gagal, jawaban terkontrol tetap digunakan. “Full AI” berarti pelanggan dibantu CS otomatis, bukan memberi LLM akses bebas melakukan transaksi atau menjamin semua jawabannya benar.
@@ -22,7 +22,7 @@ Saat ini CS tidak membuat tiket, memesan/membatalkan layanan, menyetujui refund,
 
 Admin menugaskan cleaner internal memakai alur yang sudah ada. Cleaner membuka link tugas dan membagikan GPS. **GPS menentukan posisi**, bukan AI. Koordinat terkini dan tujuan dikirim ke Express untuk mendapatkan rute OSRM.
 
-`backend/src/controller/tracking.controller.ts` kini menghitung langsung tanpa Python:
+`backend/src/modules/tracking/tracking.controller.ts` menghitung langsung di Express:
 
 - `POST /api/tracking/eta`: mengambil durasi rute dan jarak OSRM. Menit dibulatkan ke atas. Sumber `osrm`, versi perhitungan `route-v1`.
 - `POST /api/tracking/risk`: `sisa waktu menuju jadwal = jadwal − waktu perhitungan`; `perkiraan selisih = durasi rute − sisa waktu`. Tepat waktu → rendah; melewati jadwal hingga 10 menit → sedang; lebih dari 10 menit → tinggi. Jadwal yang sudah lewat memicu pemeriksaan tinggi.
@@ -50,7 +50,7 @@ Keterbatasan: durasi yang dibaca saat ini mengikuti katalog, belum snapshot dura
 
 ## 4. Kode lama dan cara menjalankan
 
-Tiga pemanggil ML TypeScript `ai-eta.ts`, `ai-risk.ts`, dan `ai-work-duration.ts` dihapus setelah seluruh referensinya diganti. Cleanup lanjutan menghapus pipeline/training/inference Python, server Flask, pengujian khusus ML, contoh input, requirements, serta dua notebook yang hanya menjalankan script lama. Tidak ada pemanggil kode tersebut pada aplikasi aktif. Dataset, Joblib dan metrik tetap disimpan sebagai arsip; kode eksperimen dapat dilihat dari riwayat Git (contoh commit `bf0e66e`).
+Kode eksperimen, model Joblib, metrik, dan dokumentasi eksperimen tersedia di riwayat Git. Dataset olahan eksperimen disimpan di arsip lokal PBL di luar repositori.
 
 Jalankan MySQL/Laragon, Express, Next.js, dan Flutter seperti biasa. **Tidak perlu menyalakan server Python atau melakukan training.** Key Groq tetap hanya berada di `.env` backend; tidak dimasukkan ke mobile/web bundle. Variabel `AI_SERVICE_URL`/`AI_SERVICE_TOKEN` lama tidak dibaca lagi oleh backend aktif; `.env` lokal tidak ditimpa.
 

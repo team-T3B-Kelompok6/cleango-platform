@@ -4,8 +4,12 @@ import { payments } from '../models/payments.js';
 import { promos } from '../models/promos.js';
 import { services } from '../models/services.js';
 import { users } from '../models/users.js';
+import { cleaners } from '../models/cleaners.js';
+import { cleanerAssignments } from '../models/cleaner-assignments.js';
+import { cleanerTaskStages } from '../models/cleaner-task-stages.js';
 import type {
   ChatOrder,
+  ChatOrderGroup,
   ChatPromo,
   ChatbotKnowledgeExecutor,
   PromoRow,
@@ -33,7 +37,23 @@ const ORDER_COLUMNS = {
   time: sql<string>`TIME_FORMAT(${bookings.scheduledStartTime}, '%H:%i')`,
   paymentStatus: payments.status,
   paymentMethod: payments.method,
+  servicePrice: sql<number>`${bookings.servicePrice}`.mapWith(Number),
+  platformFee: sql<number>`${bookings.platformFee}`.mapWith(Number),
+  discountAmount: sql<number>`${bookings.discountAmount}`.mapWith(Number),
+  totalAmount: sql<number>`${bookings.totalAmount}`.mapWith(Number),
+  serviceDurationMinutes: bookings.serviceDurationMinutes,
+  startedAtMs: sql<number | null>`UNIX_TIMESTAMP(${cleanerTaskStages.startedAt}) * 1000`.mapWith(Number),
+  cleanerName: cleaners.name,
 } as const;
+
+// One classification for the list and totals, including legacy cash bookings.
+const ORDER_GROUP = sql<ChatOrderGroup>`CASE
+  WHEN ${bookings.status} IN ('completed', 'cancelled', 'rescheduled') THEN ${bookings.status}
+  WHEN ${bookings.status} = 'awaiting_payment'
+    AND COALESCE(${payments.method}, '') <> 'cash'
+    AND COALESCE(${payments.status}, '') <> 'paid' THEN 'awaiting'
+  ELSE 'ongoing'
+END`;
 
 function mapPromo(row: PromoRow): ChatPromo {
   return {
@@ -55,17 +75,16 @@ export function createChatbotKnowledgeRepository(
 ) {
   return {
     async countChatOrders(customerId: number) {
-      const rows = await executor.select({ status: bookings.status, total: count() })
+      const rows = await executor.select({ group: ORDER_GROUP, total: count() })
         .from(bookings)
         .innerJoin(users, and(eq(users.id, bookings.customerId), eq(users.isActive, true)))
+        .leftJoin(payments, eq(payments.bookingId, bookings.id))
         .where(eq(bookings.customerId, customerId))
-        .groupBy(bookings.status);
-      const totals = { ongoing: 0, cancelled: 0, completed: 0, all: 0 };
-      for (const { status, total } of rows) {
+        .groupBy(ORDER_GROUP);
+      const totals = { ongoing: 0, awaiting: 0, cancelled: 0, completed: 0, rescheduled: 0, all: 0 };
+      for (const { group, total } of rows) {
         totals.all += total;
-        if (status === 'cancelled') totals.cancelled += total;
-        else if (status === 'completed') totals.completed += total;
-        else if (status !== 'awaiting_payment') totals.ongoing += total;
+        totals[group] += total;
       }
       return totals;
     },
@@ -93,6 +112,7 @@ export function createChatbotKnowledgeRepository(
       limit: number,
       offset: number,
       reference?: string,
+      group?: ChatOrderGroup,
     ): Promise<ChatOrder[]> {
       const value = reference ?? null;
       const ownership = and(
@@ -116,7 +136,10 @@ export function createChatbotKnowledgeRepository(
         .innerJoin(users, and(eq(users.id, bookings.customerId), eq(users.isActive, true)))
         .innerJoin(services, eq(services.id, bookings.serviceId))
         .leftJoin(payments, eq(payments.bookingId, bookings.id))
-        .where(where)
+        .leftJoin(cleanerAssignments, eq(cleanerAssignments.bookingId, bookings.id))
+        .leftJoin(cleaners, eq(cleaners.id, cleanerAssignments.cleanerId))
+        .leftJoin(cleanerTaskStages, eq(cleanerTaskStages.assignmentId, cleanerAssignments.id))
+        .where(and(where, group ? eq(ORDER_GROUP, group) : undefined))
         .orderBy(desc(bookings.createdAt), desc(bookings.id))
         .limit(limit).offset(offset);
 

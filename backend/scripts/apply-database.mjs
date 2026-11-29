@@ -15,9 +15,9 @@ const schemaSources = await Promise.all(
 );
 const [sql] = schemaSources;
 const seed = process.argv.includes('--seed');
+const backfillBookingDuration = process.argv.includes('--backfill-booking-duration');
 const schemaOnly = !seed;
 if (
-  schemaOnly &&
   ((process.env.DB_NAME ?? 'cleango') !== 'cleango' ||
     !['localhost', '127.0.0.1', '::1'].includes(
       process.env.DB_HOST ?? '127.0.0.1',
@@ -25,7 +25,7 @@ if (
     process.env.NODE_ENV === 'production')
 ) {
   throw new Error(
-    '--schema-only hanya diizinkan untuk database cleango lokal.',
+    'db:setup hanya diizinkan untuk database cleango lokal.',
   );
 }
 // Extract only table definitions; never execute the seed in schema-only mode.
@@ -296,12 +296,14 @@ try {
     'service_duration_minutes',
     '`service_duration_minutes` SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER `service_price`',
   );
-  await connection.query(
-    `UPDATE cleango.bookings b
-     INNER JOIN cleango.services s ON s.id = b.service_id
-     SET b.service_duration_minutes = s.duration_minutes
-     WHERE b.service_duration_minutes = 0`,
-  );
+  if (backfillBookingDuration) {
+    await connection.query(
+      `UPDATE cleango.bookings b
+       INNER JOIN cleango.services s ON s.id = b.service_id
+       SET b.service_duration_minutes = s.duration_minutes
+       WHERE b.service_duration_minutes = 0`,
+    );
+  }
   if (seed) {
     await connection.query(sql);
     const [rows] = await connection.query(
