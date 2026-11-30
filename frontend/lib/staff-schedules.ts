@@ -20,19 +20,31 @@ export function overlaps(left: string, right: string) {
     b = timeRange(right);
   return !!a && !!b && a[0] < b[1] && b[0] < a[1];
 }
+/** Jam mulai dari "HH:MM" (slot pesanan) atau "HH.MM–HH.MM WIB" (shift). */
+export function startMinutes(value: string): number | null {
+  const single = /^(\d{1,2})[:.](\d{2})$/.exec(value.trim());
+  if (single) {
+    const hour = Number(single[1]),
+      minute = Number(single[2]);
+    return hour <= 23 && minute <= 59 ? hour * 60 + minute : null;
+  }
+  return timeRange(value)?.[0] ?? null;
+}
 export function scheduleCovers(
   schedule: Schedule,
   order: Pick<Order, 'date' | 'time' | 'staff'>,
 ) {
-  const shift = timeRange(schedule.time),
-    task = timeRange(order.time);
+  const shift = timeRange(schedule.time);
+  const taskStart = startMinutes(order.time);
+  // Shift harian berlaku setiap hari; shift reguler hanya pada tanggal shift.
+  const dateMatches = schedule.isDaily || schedule.date === order.date;
   return (
-    schedule.date === order.date &&
     order.staff.includes(schedule.staff) &&
+    dateMatches &&
     !!shift &&
-    !!task &&
-    shift[0] <= task[0] &&
-    shift[1] >= task[1]
+    taskStart !== null &&
+    taskStart >= shift[0] &&
+    taskStart <= shift[1]
   );
 }
 export function linkedOrders(schedule: Schedule, orders: Order[]) {
@@ -69,14 +81,6 @@ export function assignmentIssue(
     return 'Petugas masih menjalankan tugas lain.';
   const candidate = { ...order, staff: [person.name] };
   if (
-    !schedules.some(
-      (shift) =>
-        ['Terjadwal', 'Berlangsung'].includes(shift.status) &&
-        scheduleCovers(shift, candidate),
-    )
-  )
-    return 'Belum ada shift aktif yang mencakup tanggal dan jam pesanan.';
-  if (
     orders.some(
       (other) =>
         other.id !== order.id &&
@@ -89,6 +93,15 @@ export function assignmentIssue(
     )
   )
     return 'Sudah ditugaskan pada pesanan lain di jam yang sama.';
+  // Shift wajib: petugas harus punya shift aktif mencakup jam mulai pesanan.
+  // Setiap hari berlaku hingga shift dinonaktifkan.
+  const personSchedules = schedules.filter(
+    (s) => s.staff === person.name,
+  );
+  const covered = personSchedules.some(
+    (s) => s.status !== 'Nonaktif' && scheduleCovers(s, candidate),
+  );
+  if (!covered) return 'Shift tidak mencakup jam pesanan.';
   return '';
 }
 export function scheduleIssue(
@@ -106,11 +119,10 @@ export function scheduleIssue(
         other.id !== schedule.id &&
         other.status !== 'Nonaktif' &&
         other.staff === schedule.staff &&
-        other.date === schedule.date &&
         overlaps(other.time, schedule.time),
     )
   )
-    return 'Petugas sudah memiliki shift pada tanggal dan jam yang bertumpuk.';
+    return 'Petugas sudah memiliki shift pada jam yang bertumpuk.';
   const active = previous
     ? linkedOrders(previous, orders).filter(
         (order) => order.status !== 'Selesai',

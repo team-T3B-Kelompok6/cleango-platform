@@ -1,4 +1,4 @@
-import type { UserRole } from '../model/user.model.js';
+import type { UserRole } from '../modules/auth/user.model.js';
 
 declare global {
   namespace Express {

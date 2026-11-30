@@ -1,14 +1,14 @@
 // Isolated frontend demo checks. Never reads/writes the user's demo directory.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 const native = createRequire(import.meta.url);
 const ts = native('typescript');
 const root = path.resolve(import.meta.dirname, '..');
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'test';
 process.env.ADMIN_DEMO_ENABLED = 'true';
 process.env.CLEANER_DEMO_DATA_DIR = mkdtempSync(
   path.join(tmpdir(), 'cleango-admin-demo-'),
@@ -21,9 +21,22 @@ function load(filename) {
   const require = createRequire(filename);
   const resolve = (id) => {
     if (id === 'server-only') return {};
-    if (id.startsWith('.'))
-      return load(path.resolve(path.dirname(filename), id + '.ts'));
-    if (id.startsWith('@/')) return load(path.join(root, id.slice(2) + '.ts'));
+    if (id.startsWith('.')) {
+      const base = path.resolve(path.dirname(filename), id);
+      return load(
+        existsSync(base + '.ts')
+          ? base + '.ts'
+          : existsSync(path.join(base, 'index.ts'))
+            ? path.join(base, 'index.ts')
+            : base + '.tsx',
+      );
+    }
+    if (id.startsWith('@/')) {
+      const base = path.join(root, id.slice(2));
+      return load(
+        existsSync(base + '.ts') ? base + '.ts' : path.join(base, 'index.ts'),
+      );
+    }
     return require(id);
   };
   const code = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -119,7 +132,11 @@ await check(
       ),
     );
     assert.ok(datasets.faqs.every((item) => Number.isFinite(item.viewCount)));
-    assert.ok(datasets.staff.every((item) => item.joined && item.rating));
+    assert.ok(
+      datasets.staff.every(
+        (item) => item.joined && Array.isArray(item.skills) && item.phone,
+      ),
+    );
     assert.ok(
       datasets.services.every((item) => item.imageUrl && item.features.length),
     );
@@ -310,7 +327,7 @@ await check(
   },
 );
 await check(
-  'Assignment requires matching shift; linked active shifts cannot be moved or deleted; overlapping jobs rejected',
+  'Assignment shift optional; linked active shifts cannot be moved or deleted; overlapping jobs rejected',
   async () => {
     const rules = load(path.join(root, 'lib/staff-schedules.ts'));
     const order = (await request('/orders/DEMO-CHECK-01')).data;
@@ -319,10 +336,7 @@ await check(
     );
     const shifts = (await request('/schedules')).data;
     const allOrders = (await request('/orders')).data;
-    assert.equal(
-      rules.assignmentIssue(person, order, [], allOrders),
-      'Belum ada shift aktif yang mencakup tanggal dan jam pesanan.',
-    );
+    assert.equal(rules.assignmentIssue(person, order, [], allOrders), '');
     const shift = shifts.find(
       (shift) =>
         shift.staff === person.name &&
@@ -361,7 +375,7 @@ await check(
         shifts,
         [],
       ),
-      'Belum ada shift aktif yang mencakup tanggal dan jam pesanan.',
+      'Shift tidak mencakup jam pesanan.',
     );
     assert.equal(rules.overlaps('08.00–12.00 WIB', '12.00–13.00 WIB'), false);
     assert.equal(rules.timeRange('25.00–26.00 WIB'), null);
@@ -406,7 +420,25 @@ await check(
         [order],
       ),
     );
-    assert.ok(rules.assignmentIssue(person, order, [], [order]));
+    assert.equal(rules.assignmentIssue(person, order, [], [order]), '');
+    const nonaktif = {
+      ...shift,
+      id: 'shift-nonaktif',
+      status: 'Nonaktif',
+    };
+    assert.equal(
+      rules.assignmentIssue(person, order, [nonaktif], [order]),
+      'Shift tidak mencakup jam pesanan.',
+    );
+    const wrongTime = {
+      ...shift,
+      id: 'shift-wrong',
+      time: '14.00–18.00 WIB',
+    };
+    assert.equal(
+      rules.assignmentIssue(person, order, [wrongTime, nonaktif], [order]),
+      'Shift tidak mencakup jam pesanan.',
+    );
     const busy = {
       ...order,
       id: 'busy',
@@ -551,6 +583,158 @@ await check(
     );
     assert.equal((await request('/services')).data.length, 6);
     assert.equal((await cleaner.demoTaskSummaries()).length, 2);
+  },
+);
+await check(
+  'Category deletion protects linked services and persists unused deletions',
+  async () => {
+    const category = (await request('/categories?resource=services')).data.find(
+      (item) => item.name === 'Rumah',
+    );
+    assert.ok(category);
+    await assert.rejects(request('/categories/' + category.id, 'DELETE'), {
+      status: 409,
+    });
+    assert.ok(
+      (await request('/categories?resource=services')).data.some(
+        (item) => item.id === category.id,
+      ),
+    );
+    const created = (
+      await request('/categories', 'POST', {
+        name: 'Kategori kosong',
+        resource: 'services',
+      })
+    ).data;
+    await request('/categories/' + created.id, 'DELETE');
+    assert.ok(
+      !(await request('/categories?resource=services')).data.some(
+        (item) => item.id === created.id,
+      ),
+    );
+    await assert.rejects(request('/categories/' + created.id, 'DELETE'), {
+      status: 404,
+    });
+  },
+);
+await check(
+  'Category cascade requires consent and only deletes services in the chosen category',
+  async () => {
+    const category = (
+      await request('/categories', 'POST', {
+        name: 'Kategori hapus bersama',
+        resource: 'services',
+      })
+    ).data;
+    const before = (await request('/services')).data.length;
+    for (const active of [true, false])
+      await request('/services', 'POST', {
+        name: 'Layanan hapus ' + active,
+        category: category.name,
+        active,
+      });
+    await assert.rejects(request('/categories/' + category.id, 'DELETE'), {
+      status: 409,
+    });
+    assert.equal((await request('/services')).data.length, before + 2);
+    await request(
+      '/categories/' + category.id + '?deleteServices=true',
+      'DELETE',
+    );
+    const remaining = (await request('/services')).data;
+    assert.equal(remaining.length, before);
+    assert.ok(!remaining.some((service) => service.category === category.name));
+    assert.ok(
+      !(await request('/categories?resource=services')).data.some(
+        (item) => item.id === category.id,
+      ),
+    );
+  },
+);
+await check(
+  'Category icons are stored on categories and do not change service photos',
+  async () => {
+    const services = (await request('/services')).data;
+    const category = (
+      await request('/categories', 'POST', {
+        name: 'Kategori dengan ikon',
+        resource: 'services',
+        icon: '/demo/category-icon.png',
+      })
+    ).data;
+    assert.equal(category.icon, '/demo/category-icon.png');
+    const saved = (await request('/categories?resource=services')).data.find(
+      (item) => item.id === category.id,
+    );
+    assert.equal(saved.icon, '/demo/category-icon.png');
+    assert.deepEqual((await request('/services')).data, services);
+  },
+);
+await check(
+  'Category edits retain linked services and support icon replacement/removal',
+  async () => {
+    const category = (
+      await request('/categories', 'POST', {
+        name: 'Kategori sebelum diubah',
+        resource: 'services',
+        icon: '/demo/old-icon.png',
+      })
+    ).data;
+    const created = [];
+    for (const active of [true, false])
+      created.push(
+        (
+          await request('/services', 'POST', {
+            name: 'Layanan kategori ' + active,
+            category: category.name,
+            active,
+            imageUrl: '/demo/service-photo.png',
+          })
+        ).data,
+      );
+    const beforeCount = (await request('/services')).data.length;
+    const renamed = (
+      await request('/categories/' + category.id, 'PATCH', {
+        name: 'Kategori sesudah diubah',
+        resource: 'services',
+      })
+    ).data;
+    assert.equal(renamed.id, category.id);
+    assert.equal(renamed.icon, '/demo/old-icon.png');
+    const services = (await request('/services')).data;
+    assert.equal(services.length, beforeCount);
+    for (const original of created) {
+      const saved = services.find((item) => item.id === original.id);
+      assert.deepEqual(saved, { ...original, category: renamed.name });
+    }
+    const replaced = (
+      await request('/categories/' + category.id, 'PATCH', {
+        name: renamed.name,
+        icon: '/demo/new-icon.png',
+      })
+    ).data;
+    assert.equal(replaced.icon, '/demo/new-icon.png');
+    await request('/categories/' + category.id, 'PATCH', { icon: null });
+    const saved = (await request('/categories?resource=services')).data.find(
+      (item) => item.id === category.id,
+    );
+    assert.equal(saved.icon, null);
+    assert.deepEqual((await request('/services')).data, services);
+  },
+);
+await check(
+  'Mode development tidak menerima demo meski flag lama aktif',
+  async () => {
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    process.env.ADMIN_DEMO_ENABLED = 'true';
+    process.env.CLEANER_DEMO_ENABLED = 'true';
+    assert.equal(cleaner.demoEnabled(), false);
+    await assert.rejects(
+      cleaner.demoTransaction(() => {}),
+      { status: 404 },
+    );
+    process.env.NODE_ENV = previousEnv;
   },
 );
 await check(

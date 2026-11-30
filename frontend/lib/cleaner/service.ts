@@ -149,6 +149,17 @@ function validateTask(task: CleanerTask): CleanerTask {
     departedAt: text(task.departedAt, 50) || undefined,
     arrivedAt: text(task.arrivedAt, 50) || undefined,
     startedAt: text(task.startedAt, 50) || undefined,
+    serviceDurationMinutes:
+      typeof task.serviceDurationMinutes === 'number' &&
+      task.serviceDurationMinutes > 0
+        ? task.serviceDurationMinutes
+        : undefined,
+    estimatedCompletedAt:
+      task.stage === 'working' &&
+      typeof task.estimatedCompletedAt === 'string' &&
+      !Number.isNaN(Date.parse(task.estimatedCompletedAt))
+        ? task.estimatedCompletedAt
+        : undefined,
     completedAt: text(task.completedAt, 50) || undefined,
     updatedAt: text(task.updatedAt, 50),
     expiresAt: task.expiresAt,
@@ -267,12 +278,16 @@ export async function cleanerEvent(
 }
 export async function cleanerUpload(token: string, file: File) {
   if (token.startsWith('demo.')) return demoUpload(token, file);
-  const form = new FormData();
-  form.set('file', file);
+  if (!['image/png', 'image/jpeg'].includes(file.type))
+    throw new TaskError('Gunakan JPG atau PNG.', 400);
+  if (file.size > 2 * 1024 * 1024)
+    throw new TaskError('Ukuran foto maksimal 2 MB.', 400);
+  // The backend accepts raw image bytes with the image MIME type, not multipart.
   return validateTask(
     await publicRequest<CleanerTask>(token, '/photos', {
       method: 'POST',
-      body: form,
+      headers: { 'Content-Type': file.type },
+      body: new Uint8Array(await file.arrayBuffer()),
     }),
   );
 }
@@ -333,21 +348,50 @@ export async function dispatchAssignment(order: Order) {
     return 'unavailable';
   }
 }
+// Hash revisi tidak boleh bergantung urutan array dari layanan data.
+// Salinan kanonik dibuat khusus untuk hash; objek hasil tetap utuh.
+function stableRevisionValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stableRevisionValue).sort((a, b) => {
+      const left = JSON.stringify(a);
+      const right = JSON.stringify(b);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .map(([key, item]) => [key, stableRevisionValue(item)] as const)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+    );
+  }
+  return value;
+}
+
 export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
   const [orders, staff] = await Promise.all([
     list<Order>('orders'),
     list<Staff>('staff'),
   ]);
-  const tasks = demoEnabled() ? await demoTaskSummaries() : [];
+  const tasks: { task: CleanerTask; publicPath?: string }[] = demoEnabled()
+    ? await demoTaskSummaries()
+    : [];
   const recordedTimes: WorkRecord[] = tasks.map(({ task }) => task);
   let integrationMessage = '';
   try {
     const response = await request<{
-      data: { task: CleanerTask; publicPath: string }[];
+      data:
+        | { task: CleanerTask; publicPath?: string }[]
+        | {
+            items: { task: CleanerTask; publicPath?: string }[];
+          };
     }>('/cleaner-tasks');
-    if (!Array.isArray(response.data))
+    const records = Array.isArray(response.data)
+      ? response.data
+      : response.data?.items;
+    if (!Array.isArray(records))
       throw new TaskError('Respons tugas tidak valid.', 502);
-    for (const item of response.data) {
+    for (const item of records) {
       if (
         item.task &&
         typeof item.task.orderId === 'string' &&
@@ -356,7 +400,10 @@ export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
         recordedTimes.push(item.task);
       try {
         const task = validateTask(item.task);
-        if (!/^\/tugas\/[a-zA-Z0-9._~-]+$/.test(item.publicPath))
+        if (
+          item.publicPath !== undefined &&
+          !/^\/tugas\/[a-zA-Z0-9._~-]+$/.test(item.publicPath)
+        )
           throw new TaskError('Tautan tugas tidak valid.', 502);
         tasks.push({ task, publicPath: item.publicPath });
       } catch (error) {
@@ -369,7 +416,7 @@ export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
     if (!(error instanceof ApiError) && !(error instanceof TaskError))
       throw error;
     integrationMessage =
-      'Chatbot/halaman tugas pada API tim belum tersedia. Data [UJI] memakai simulasi tersimpan; pesan sungguhan tidak dikirim.';
+      'Integrasi halaman tugas belum lengkap. Data [UJI] adalah simulasi tersimpan; bukan pengiriman pesan sungguhan.';
   }
   const timedOrders = await withOrderWorkTimes(orders, recordedTimes);
   const items: AdminCleanerTask[] = timedOrders
@@ -393,6 +440,13 @@ export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
           staffId: person?.id,
           service: order.service,
           address: order.address,
+          destinationLocation:
+            Number.isFinite(order.latitude) && Number.isFinite(order.longitude)
+              ? {
+                  latitude: Number(order.latitude),
+                  longitude: Number(order.longitude),
+                }
+              : undefined,
           date: order.date,
           time: order.time,
           startedAt: order.startedAt ?? order.started_at,
@@ -443,11 +497,13 @@ export async function adminTaskBoard(origin: string): Promise<TaskBoard> {
   }
   return {
     revision: tokenHash(
-      JSON.stringify({
-        orders: timedOrders,
-        staff,
-        tasks: tasks.map(({ task }) => task),
-      }),
+      JSON.stringify(
+        stableRevisionValue({
+          orders: timedOrders,
+          staff,
+          tasks: tasks.map(({ task }) => task),
+        }),
+      ),
     ),
     items,
     demoEnabled: demoEnabled(),

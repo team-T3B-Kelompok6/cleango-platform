@@ -140,11 +140,11 @@ export const resources: Record<
       {
         name: 'skills',
         label: 'Keahlian petugas',
-        kind: 'textarea',
-        required: true,
-        lines: true,
-        placeholder: 'Deep cleaning\nCuci AC\nCuci sofa',
-        hint: 'Tulis satu keahlian per baris.',
+        kind: 'multiselect',
+        required: false,
+        options: [],
+        hint: 'Opsional, termasuk saat Masa Training. Pilih satu atau lebih layanan yang dikuasai, atau biarkan kosong.',
+        emptyMessage: 'Belum ada layanan. Tambahkan layanan di Kelola Layanan.',
       },
       {
         name: 'status',
@@ -165,7 +165,12 @@ export const resources: Record<
       { name: 'name', label: 'Nama customer', required: true },
       { name: 'phone', label: 'Nomor WhatsApp', required: true },
       { name: 'email', label: 'Email', kind: 'email', required: true },
-      { name: 'address', label: 'Alamat', kind: 'textarea', required: true },
+      {
+        name: 'address',
+        label: 'Alamat',
+        kind: 'textarea',
+        hint: 'Kosongkan lalu simpan untuk menghapus alamat pelanggan.',
+      },
       {
         name: 'joined',
         label: 'Tanggal bergabung',
@@ -212,6 +217,7 @@ export const resources: Record<
       { name: 'date', label: 'Tanggal', kind: 'date', required: true },
       { name: 'time', label: 'Jam shift', required: true },
       { name: 'staff', label: 'Petugas', required: true },
+      { name: 'isDaily', label: 'Berlaku setiap hari (harian)', kind: 'boolean' },
       {
         name: 'status',
         label: 'Status',
@@ -239,32 +245,42 @@ export const valueText = (value: unknown) =>
         ? 'Aktif'
         : 'Nonaktif'
       : String(value ?? '');
-export const tone = (status: string) =>
-  status === 'Batal' || status === 'Nonaktif'
-    ? 'neutral'
-    : status === 'Aktif' ||
-        status === 'Selesai' ||
-        status === 'Tersedia' ||
-        status === 'Siaga & Tersedia'
-      ? 'green'
-      : status === 'Menunggu Lokasi' ||
-          status === 'Menuju Lokasi' ||
-          status === 'Sedang Dikerjakan' ||
-          status === 'Berlangsung' ||
-          status === 'Bertugas' ||
-          status === 'Sedang Bekerja'
-        ? 'blue'
-        : 'amber';
+// Jam mulai booking mobile/backend mengikuti BOOKING_SLOTS (08.00–16.00 per jam).
+// Rentang ditetapkan oleh pemilik: pagi 08.00–10.00, siang 11.00–13.00, sore 14.00–16.00.
+// Slot 10.00 pagi, 13.00 siang, dan 16.00 sore masuk ke shift yang dimulai.
+// Shift ini mengatur tampilan kandidat petugas; pekerjaan boleh menyelesaikan
+// setelah akhir rentang shift.
+export const bookingStartSlots = [
+  '08:00',
+  '09:00',
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+] as const;
 export const scheduleShifts = [
-  { name: 'Shift Pagi', time: '08.00–12.00 WIB' },
-  { name: 'Shift Siang', time: '13.00–17.00 WIB' },
-  { name: 'Shift Sore', time: '18.00–21.00 WIB' },
+  { name: 'Shift Pagi', time: '08.00–10.00 WIB', from: 8 },
+  { name: 'Shift Siang', time: '11.00–13.00 WIB', from: 11 },
+  { name: 'Shift Sore', time: '14.00–16.00 WIB', from: 14 },
 ];
 export const shiftOf = (time: string) => {
-  const hour = Number(time.match(/^\d{1,2}/)?.[0] ?? 8);
+  const hour = Number(time.match(/^(\d{1,2})[:.]/)?.[1] ?? 8);
   return (
-    scheduleShifts.findLast(
-      (shift) => hour >= Number(shift.time.slice(0, 2)),
-    ) ?? scheduleShifts[0]
+    scheduleShifts.findLast((shift) => hour >= shift.from) ?? scheduleShifts[0]
   ).name;
+};
+export const shiftEndOf = (time: string) => {
+  const range = /^(\d{1,2})[:.](\d{2})\s*[–—-]\s*(\d{1,2})[:.](\d{2})/.exec(
+    time.trim(),
+  );
+  if (!range) return null;
+  return range[3]!.padStart(2, '0') + ':' + range[4]!;
+};
+export const startSlotOf = (time: string): string => {
+  const match = time.match(/^(\d{1,2})[:.](\d{2})/);
+  if (!match) return '08:00';
+  return match[1].padStart(2, '0') + ':' + match[2];
 };

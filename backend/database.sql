@@ -15,14 +15,38 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL,
   phone VARCHAR(30) NULL,
+  gender ENUM('Laki-laki', 'Perempuan') NULL,
+  birth_date DATE NULL,
+  avatar_url VARCHAR(500) NULL,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('customer', 'admin') NOT NULL DEFAULT 'customer',
+  auth_provider ENUM('local', 'google', 'facebook') NOT NULL DEFAULT 'local',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  password_changed_at DATETIME NULL,
+  archived_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_email (email),
   UNIQUE KEY uq_users_phone (phone),
   INDEX idx_users_role_active (role, is_active)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS password_reset_otps (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  channel ENUM('whatsapp', 'email') NOT NULL,
+  destination VARCHAR(190) NOT NULL,
+  code_hash VARCHAR(255) NOT NULL,
+  provider_verification_sid VARCHAR(34) NULL,
+  expires_at DATETIME NOT NULL,
+  retry_at DATETIME(3) NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  consumed_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_password_reset_user_active (user_id, consumed_at),
+  INDEX idx_password_reset_expires (expires_at),
+  CONSTRAINT fk_password_reset_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS addresses (
@@ -38,6 +62,7 @@ CREATE TABLE IF NOT EXISTS addresses (
   landmark VARCHAR(255) NULL,
   latitude DECIMAL(10,7) NULL,
   longitude DECIMAL(10,7) NULL,
+  archived_at TIMESTAMP NULL DEFAULT NULL,
   is_primary BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -50,12 +75,17 @@ CREATE TABLE IF NOT EXISTS addresses (
 CREATE TABLE IF NOT EXISTS service_categories (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
+  -- Categories are per resource: service categories and FAQ categories are
+  -- managed separately even though they share this table.
+  resource ENUM('services', 'faqs') NOT NULL DEFAULT 'services',
   description TEXT NULL,
   icon_url VARCHAR(500) NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  -- Legacy nullable field retained; photo assessment does not use category targets.
+  ai_targets JSON NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_service_categories_name (name),
+  UNIQUE KEY uq_categories_resource_name (resource, name),
   INDEX idx_service_categories_active (is_active)
 ) ENGINE=InnoDB;
 
@@ -70,6 +100,7 @@ CREATE TABLE IF NOT EXISTS services (
   duration_label VARCHAR(80) NULL,
   image_url VARCHAR(500) NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  archived_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_services_category
@@ -99,6 +130,8 @@ CREATE TABLE IF NOT EXISTS cleaners (
   phone VARCHAR(30) NOT NULL,
   area VARCHAR(120) NOT NULL DEFAULT 'Malang',
   photo_url VARCHAR(500) NULL,
+  trainer_id BIGINT UNSIGNED NULL,
+  skills TEXT NULL,
   status ENUM('available', 'busy', 'offline') NOT NULL DEFAULT 'offline',
   average_rating DECIMAL(3,2) NOT NULL DEFAULT 0.00,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -106,7 +139,9 @@ CREATE TABLE IF NOT EXISTS cleaners (
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_cleaners_rating CHECK (average_rating BETWEEN 0 AND 5),
   UNIQUE KEY uq_cleaners_phone (phone),
-  INDEX idx_cleaners_status_active (status, is_active)
+  INDEX idx_cleaners_status_active (status, is_active),
+  CONSTRAINT fk_cleaners_trainer FOREIGN KEY (trainer_id) REFERENCES cleaners(id) ON DELETE SET NULL,
+  INDEX idx_cleaners_trainer (trainer_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS promos (
@@ -123,6 +158,14 @@ CREATE TABLE IF NOT EXISTS promos (
   starts_at DATETIME NOT NULL,
   ends_at DATETIME NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  scope ENUM('all', 'services') NOT NULL DEFAULT 'all',
+  service_ids TEXT NULL,
+  per_customer_limit INT UNSIGNED NOT NULL DEFAULT 1,
+  stackable BOOLEAN NOT NULL DEFAULT FALSE,
+  banner_url VARCHAR(500) NULL,
+  deactivated_at DATETIME NULL,
+  archived_at DATETIME NULL,
+  notified_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_promos_value CHECK (discount_value > 0),
@@ -144,6 +187,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   scheduled_end_time TIME NULL,
   customer_notes TEXT NULL,
   service_price DECIMAL(12,2) NOT NULL,
+  service_duration_minutes SMALLINT UNSIGNED NOT NULL,
   platform_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
   discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   total_amount DECIMAL(12,2) NOT NULL,
@@ -158,6 +202,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     'cancelled',
     'rescheduled'
   ) NOT NULL DEFAULT 'awaiting_payment',
+  hold_until DATETIME NULL,
   cancellation_reason VARCHAR(255) NULL,
   completed_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -185,9 +230,10 @@ CREATE TABLE IF NOT EXISTS cleaner_assignments (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   booking_id BIGINT UNSIGNED NOT NULL,
   cleaner_id BIGINT UNSIGNED NOT NULL,
-  assigned_by BIGINT UNSIGNED NOT NULL,
+  assigned_by BIGINT UNSIGNED NULL,
   assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   link_token_hash CHAR(64) NOT NULL,
+  link_token_enc VARCHAR(512) NULL,
   link_expires_at DATETIME NOT NULL,
   link_status ENUM('active', 'expired', 'revoked', 'completed') NOT NULL DEFAULT 'active',
   location_sharing_started_at DATETIME NULL,
@@ -207,6 +253,41 @@ CREATE TABLE IF NOT EXISTS cleaner_assignments (
   INDEX idx_assignments_link_status (link_status, link_expires_at)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS banners (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  image_url VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_banners_image_url (image_url)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cleaner_task_stages (
+  assignment_id BIGINT UNSIGNED PRIMARY KEY,
+  departed_at DATETIME NULL,
+  arrived_at DATETIME NULL,
+  started_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  summary VARCHAR(2000) NULL,
+  report_checked BOOLEAN NULL,
+  latitude DECIMAL(10,7) NULL,
+  longitude DECIMAL(10,7) NULL,
+  location_updated_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_task_stages_assignment
+    FOREIGN KEY (assignment_id) REFERENCES cleaner_assignments(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cleaner_task_photos (
+  id CHAR(36) PRIMARY KEY,
+  assignment_id BIGINT UNSIGNED NOT NULL,
+  mime_type ENUM('image/png', 'image/jpeg') NOT NULL,
+  storage_path VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_task_photos_assignment
+    FOREIGN KEY (assignment_id) REFERENCES cleaner_assignments(id) ON DELETE CASCADE,
+  INDEX idx_task_photos_assignment (assignment_id, created_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS cleaner_schedules (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   cleaner_id BIGINT UNSIGNED NOT NULL,
@@ -224,6 +305,36 @@ CREATE TABLE IF NOT EXISTS cleaner_schedules (
   CONSTRAINT chk_cleaner_schedules_time CHECK (end_time > start_time),
   UNIQUE KEY uq_cleaner_schedules_booking (booking_id),
   INDEX idx_cleaner_schedules_slot (cleaner_id, schedule_date, start_time, end_time)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS staff_shifts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  cleaner_id BIGINT UNSIGNED NOT NULL,
+  schedule_date DATE NOT NULL,
+  start_time TIME NOT NULL,
+  end_time TIME NOT NULL,
+  is_daily BOOLEAN NOT NULL DEFAULT FALSE,
+  status VARCHAR(40) NOT NULL DEFAULT 'Terjadwal',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_staff_shifts_cleaner
+    FOREIGN KEY (cleaner_id) REFERENCES cleaners(id) ON DELETE CASCADE,
+  CONSTRAINT chk_staff_shifts_time CHECK (end_time > start_time),
+  INDEX idx_staff_shifts_slot (cleaner_id, schedule_date, start_time)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cutis (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  cleaner_id BIGINT UNSIGNED NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  is_daily BOOLEAN NOT NULL DEFAULT FALSE,
+  status VARCHAR(40) NOT NULL DEFAULT 'Cuti',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cutis_cleaner FOREIGN KEY (cleaner_id) REFERENCES cleaners(id) ON DELETE CASCADE,
+  CONSTRAINT chk_cutis_dates CHECK (end_date >= start_date),
+  INDEX idx_cutis_slot (cleaner_id, start_date, end_date)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS booking_status_history (
@@ -293,6 +404,7 @@ CREATE TABLE IF NOT EXISTS promo_usages (
   user_id BIGINT UNSIGNED NOT NULL,
   discount_amount DECIMAL(12,2) NOT NULL,
   used_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status ENUM('reserved', 'redeemed', 'released') NOT NULL DEFAULT 'reserved',
   CONSTRAINT fk_promo_usages_promo
     FOREIGN KEY (promo_id) REFERENCES promos(id),
   CONSTRAINT fk_promo_usages_booking
@@ -343,6 +455,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   recipient_user_id BIGINT UNSIGNED NOT NULL,
   booking_id BIGINT UNSIGNED NULL,
+  promo_id BIGINT UNSIGNED NULL,
   type ENUM('order', 'payment', 'promo', 'risk_alert', 'system') NOT NULL,
   channel ENUM('in_app', 'push', 'whatsapp') NOT NULL DEFAULT 'in_app',
   title VARCHAR(150) NOT NULL,
@@ -356,9 +469,12 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (recipient_user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_notifications_booking
     FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_notifications_promo (recipient_user_id, promo_id),
   INDEX idx_notifications_inbox (recipient_user_id, is_read, created_at),
   INDEX idx_notifications_delivery (delivery_status, created_at),
-  INDEX idx_notifications_booking (booking_id)
+  INDEX idx_notifications_booking (booking_id),
+  INDEX idx_notifications_promo (promo_id),
+  INDEX idx_notifications_created (created_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS booking_risk_alerts (
@@ -383,6 +499,8 @@ CREATE TABLE IF NOT EXISTS booking_risk_alerts (
 CREATE TABLE IF NOT EXISTS faqs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   category VARCHAR(100) NULL,
+  -- Read counter: drives the "popular questions" list in the mobile app.
+  view_count INT UNSIGNED NOT NULL DEFAULT 0,
   question VARCHAR(255) NOT NULL,
   answer TEXT NOT NULL,
   sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -546,3 +664,15 @@ ON DUPLICATE KEY UPDATE
   answer = VALUES(answer),
   sort_order = VALUES(sort_order),
   is_active = VALUES(is_active);
+
+CREATE TABLE IF NOT EXISTS cleaner_event_keys (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assignment_id BIGINT UNSIGNED NOT NULL,
+  event_key VARCHAR(100) NOT NULL,
+  kind VARCHAR(40) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_event_keys_assignment
+    FOREIGN KEY (assignment_id) REFERENCES cleaner_assignments(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_event_keys (assignment_id, event_key),
+  INDEX idx_event_keys_created (created_at)
+) ENGINE=InnoDB;

@@ -5,9 +5,16 @@ import { useRouter } from 'next/navigation';
 import { resources } from '@/lib/resources';
 import type { Resource } from '@/types';
 import { displayId } from '@/lib/display';
-import { Modal } from './Modal';
-import { DialogCloseContext, useDialogClose } from './DialogContext';
-import { UiIcon, type UiIconName } from './UiIcon';
+import { Modal } from '@/components/ui/Modal';
+import { DialogBody } from '@/components/ui/DialogBody';
+import { DialogFooter } from '@/components/ui/DialogFooter';
+import { Button, buttonVariants } from '@/components/ui';
+import { cn } from '@/lib/cn';
+import {
+  DialogCloseContext,
+  useDialogClose,
+} from '@/components/ui/DialogContext';
+import { UiIcon, type UiIconName } from '@/components/ui/UiIcon';
 
 const titles: Record<Resource, string> = {
   orders: 'Detail Pesanan',
@@ -21,19 +28,24 @@ const titles: Record<Resource, string> = {
 function DetailFooter({
   resource,
   href,
+  readOnly = false,
   onEdit,
 }: {
   resource: Resource;
   href?: string | null;
+  readOnly?: boolean;
   onEdit: () => void;
 }) {
   const close = useDialogClose();
   return (
-    <div className="modal-footer detail-dialog-footer">
+    <DialogFooter className="items-center gap-10 max-sm:flex-wrap">
       {resource === 'customers' &&
         (href ? (
           <a
-            className="button detail-contact-action"
+            className={cn(
+              buttonVariants({ variant: 'ghost' }),
+              'mr-auto border-line-strong bg-accent-soft text-accent max-sm:mr-0 max-sm:basis-full',
+            )}
             href={href}
             target="_blank"
             rel="noopener noreferrer"
@@ -42,7 +54,10 @@ function DetailFooter({
           </a>
         ) : (
           <button
-            className="button detail-contact-action"
+            className={cn(
+              buttonVariants({ variant: 'ghost' }),
+              'mr-auto border-line-strong bg-accent-soft text-accent max-sm:mr-0 max-sm:basis-full',
+            )}
             type="button"
             disabled
             title="WhatsApp belum terhubung untuk kontak ini"
@@ -52,19 +67,17 @@ function DetailFooter({
           </button>
         ))}
       <>
-        <button className="button" type="button" onClick={() => close?.()}>
+        <Button variant="ghost" onClick={() => close?.()}>
           Tutup
-        </button>
-        <button
-          className="button primary detail-edit-button"
-          type="button"
-          onClick={onEdit}
-        >
-          <UiIcon name="edit" />
-          {'Ubah ' + resources[resource].singular}
-        </button>
+        </Button>
+        {!readOnly && (
+          <Button type="button" onClick={onEdit}>
+            <UiIcon name="edit" />
+            {'Ubah ' + resources[resource].singular}
+          </Button>
+        )}
       </>
-    </div>
+    </DialogFooter>
   );
 }
 
@@ -76,6 +89,7 @@ export function RecordDetailModal({
   form,
   href,
   closeHref,
+  readOnly = false,
 }: {
   resource: Resource;
   id: string;
@@ -84,6 +98,7 @@ export function RecordDetailModal({
   form: ReactNode;
   href?: string | null;
   closeHref: string;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -120,24 +135,33 @@ export function RecordDetailModal({
       }
       subtitle={editing ? '#' + displayId(id) : subtitle}
       icon={icon}
-      className={
-        'record-detail-dialog ' +
-        resource +
-        '-detail-dialog' +
-        (resource === 'services' && editing ? ' service-form-dialog' : '')
+      width={
+        resource === 'services' && editing
+          ? 1000
+          : resource === 'faqs'
+            ? 540
+            : undefined
       }
+      className={'record-detail-dialog ' + resource + '-detail-dialog'}
       onClose={() => router.replace(closeHref, { scroll: false })}
     >
-      {editing ? (
+      {readOnly ? (
+        <DialogBody className="flex flex-col gap-20 p-24">
+          {children}
+        </DialogBody>
+      ) : editing ? (
         <DialogCloseContext.Provider value={() => setEditing(false)}>
           {form}
         </DialogCloseContext.Provider>
       ) : (
         <>
-          <div className="modal-body detail-preview-body">{children}</div>
+          <DialogBody className="flex flex-col gap-20 p-24">
+            {children}
+          </DialogBody>
           <DetailFooter
             resource={resource}
             href={href}
+            readOnly={readOnly}
             onEdit={() => setEditing(true)}
           />
         </>

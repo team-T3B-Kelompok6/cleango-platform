@@ -3,11 +3,15 @@ import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const userModel = vi.hoisted(() => ({
+  isTokenRevoked: vi.fn().mockResolvedValue(false),
   findUserByEmail: vi.fn(),
   findUserById: vi.fn(),
 }));
 
-vi.mock('../src/model/user.model.js', () => userModel);
+const auditModel = vi.hoisted(() => ({ writeAudit: vi.fn().mockResolvedValue(1) }));
+
+vi.mock('../src/modules/auth/user.model.js', () => userModel);
+vi.mock('../src/modules/audit/audit.model.js', () => auditModel);
 
 import { createApp } from '../src/app.js';
 
@@ -21,6 +25,7 @@ beforeAll(async () => {
 beforeEach(() => {
   userModel.findUserByEmail.mockReset();
   userModel.findUserById.mockReset();
+  auditModel.writeAudit.mockClear();
 });
 
 describe('platform admin login', () => {
@@ -49,6 +54,38 @@ describe('platform admin login', () => {
       accessToken: expect.any(String),
       expiresIn: 604800,
     });
+    expect(auditModel.writeAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        adminId: 1,
+        action: 'login',
+        entityType: 'auth',
+        summary: expect.stringContaining('admin@cleango.id'),
+      }),
+    );
+  });
+
+  it('tetap login walau pencatatan audit gagal', async () => {
+    userModel.findUserByEmail.mockResolvedValue({
+      id: 1,
+      name: 'CleanGo Admin',
+      email: 'admin@cleango.id',
+      phone: null,
+      passwordHash,
+      role: 'admin',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    auditModel.writeAudit.mockRejectedValueOnce(new Error('db down'));
+
+    const response = await request(app).post('/api/auth/login').send({
+      username: 'admin@cleango.id',
+      password: '321321',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveProperty('accessToken');
   });
 
   it('rejects a non-admin account', async () => {

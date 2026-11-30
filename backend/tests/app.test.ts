@@ -1,6 +1,19 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/modules/auth/user.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/auth/user.model.js')>()),
+  isTokenRevoked: vi.fn().mockResolvedValue(false),
+}));
+
+vi.mock('../src/modules/booking/booking.model.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/booking/booking.model.js')>()),
+  resolveBookableServiceId: vi.fn().mockImplementation((identifier: string) =>
+    identifier === '0' ? Promise.resolve(null) : Promise.resolve(1),
+  ),
+}));
+
 import { createApp } from '../src/app.js';
 
 const app = createApp();
@@ -24,10 +37,10 @@ describe('CleanGo MySQL API', () => {
     expect(response.body.message).toBe('ID kategori tidak valid');
   });
 
-  it('validates customer service id before database access', async () => {
+  it('rejects an unknown customer service identifier', async () => {
     const response = await request(app).get('/api/customer/services/0');
-    expect(response.status).toBe(400);
-    expect(response.body.message).toBe('ID layanan tidak valid');
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Layanan tidak ditemukan');
   });
 
   it('rejects overly long search before database access', async () => {

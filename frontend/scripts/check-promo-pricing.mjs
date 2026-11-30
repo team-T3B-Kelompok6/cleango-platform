@@ -14,7 +14,7 @@ vm.runInThisContext('(function(module,exports){' + source + '\n})')(
   module,
   module.exports,
 );
-const { quotePromo, parsePromo } = module.exports;
+const { quotePromo, parsePromo, promoStatus } = module.exports;
 const promo = {
   discountType: 'percentage',
   discountValue: 25,
@@ -82,4 +82,13 @@ assert.ok(parsePromo(form).errors.discountValue);
 console.log(
   'PASS Promo parser disables stacking and rejects percentage above 100',
 );
-console.log('4 pricing groups passed.');
+const dated = {
+  active: true,
+  startsOn: '2026-10-16',
+  endsOn: '2026-10-31',
+  usageLimit: null,
+};
+assert.equal(promoStatus(dated, '2026-10-31'), 'Aktif');
+assert.equal(promoStatus(dated, '2026-11-01'), 'Nonaktif');
+assert.equal(promoStatus(dated, '2026-10-15'), 'Dijadwalkan');
+console.log('5 promo groups passed.');

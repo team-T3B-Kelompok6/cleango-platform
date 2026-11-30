@@ -15,11 +15,16 @@ export interface PromoInput {
   perCustomerLimit: number;
   stackable: boolean;
   active: boolean;
+  bannerUrl?: string | null;
 }
+
 export interface Promo extends PromoInput {
   id: string;
   usedCount?: number;
+  // Jatah aktif termasuk penahanan sementara; terpisah dari angka Dipakai.
+  activeUsageCount?: number;
 }
+
 export interface PromoActionState extends FormState {
   promo?: Promo;
 }

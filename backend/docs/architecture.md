@@ -2,6 +2,8 @@
 
 Runtime mengikuti alur `Route → Controller → Model → MySQL`.
 
+Route, controller, dan query khusus satu fitur berada di folder pemiliknya dalam `src/modules/`. Router agregator ada di `src/routes/`. Koneksi database, konfigurasi, middleware, serta utilitas lintas fitur ada di folder bersama.
+
 ```mermaid
 flowchart LR
   Customer[Next.js Customer] -->|/api/customer| Express

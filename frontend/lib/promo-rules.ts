@@ -116,16 +116,18 @@ export function isPromo(value: unknown): value is Promo {
     whole(p.perCustomerLimit, 1) &&
     typeof p.stackable === 'boolean' &&
     typeof p.active === 'boolean' &&
-    (p.usedCount === undefined || whole(p.usedCount))
+    (p.usedCount === undefined || whole(p.usedCount)) &&
+    (p.activeUsageCount === undefined || whole(p.activeUsageCount))
   );
 }
 
 export function promoStatus(promo: Promo, today: string) {
-  if (!promo.active) return 'Nonaktif';
-  if (promo.endsOn < today) return 'Berakhir';
+  if (!promo.active || promo.endsOn < today) return 'Nonaktif';
   if (promo.startsOn > today) return 'Dijadwalkan';
-  if (promo.usageLimit !== null && (promo.usedCount ?? 0) >= promo.usageLimit)
-    return 'Kuota habis';
+  if (promo.usageLimit !== null) {
+    const used = promo.activeUsageCount ?? promo.usedCount ?? 0;
+    if (used >= promo.usageLimit) return 'Kuota habis';
+  }
   return 'Aktif';
 }
 
