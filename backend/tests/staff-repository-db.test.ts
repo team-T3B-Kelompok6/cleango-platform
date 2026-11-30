@@ -35,6 +35,7 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
   let serviceCategories: CategoriesModel['serviceCategories'];
   let qaVerified = false;
 
+  const skillNames = [uniq('qa-carpentry'), uniq('qa-ac-repair')];
   const staffIds: number[] = [];
   const bookingIds: number[] = [];
   const assignmentIds: number[] = [];
@@ -75,6 +76,24 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
     serviceCategories = (
       await import('../src/models/service-categories.js')
     ).serviceCategories;
+
+    const [category] = await db.insert(serviceCategories).values({
+      name: uniq('qa-skills-category'),
+      resource: 'services',
+    });
+    const categoryId = Number(category!.insertId);
+    categoryIds.push(categoryId);
+    for (const name of skillNames) {
+      const [row] = await db.insert(services).values({
+        categoryId,
+        name,
+        slug: name,
+        price: '100000',
+        durationMinutes: 60,
+        isActive: true,
+      });
+      serviceIds.push(Number(row!.insertId));
+    }
   });
 
   afterAll(async () => {
@@ -121,7 +140,7 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
       phone: phone(1),
       area: 'Malang',
       status: 'Tersedia',
-      skills: ['Carpentry'],
+      skills: [skillNames[0]!],
     });
     trackStaff(Number(tersedia.id));
 
@@ -151,14 +170,14 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
     trackStaff(Number(nonaktif.id));
 
     expect(tersedia.status).toBe('Tersedia');
-    expect(tersedia.skills).toEqual(['Carpentry']);
+    expect(tersedia.skills).toEqual([skillNames[0]!]);
     expect(tersedia.photoUrl).toBeNull();
 
     expect(bertugas.status).toBe('Bertugas');
     expect(training.status).toBe('Masa Training');
     expect(training.trainerId).toBe(tersedia.id);
     expect(training.trainerName).toBe(tersedia.name);
-    expect(training.mentorMaterials).toEqual(['Carpentry']);
+    expect(training.mentorMaterials).toEqual([skillNames[0]!]);
     expect(nonaktif.status).toBe('Nonaktif');
   });
 
@@ -176,7 +195,7 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
     const record = await repo.findById(id);
     expect(record?.databaseStatus).toBe('available');
     expect(record?.active).toBe(true);
-    expect(record?.skills).toBe(JSON.stringify(['Carpentry']));
+    expect(record?.skills).toBe(JSON.stringify([skillNames[0]!]));
 
     const nonaktif = await repo.findById(staffIds[3]!);
     expect(nonaktif?.databaseStatus).toBe('offline');
@@ -190,18 +209,28 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
       name: `QA Staff ${stamp} A2`,
       area: 'Pasar Baru',
       photoUrl: '/uploads/qa-a.png',
-      skills: ['AC Repair', 'Carpentry'],
+      skills: [skillNames[1]!, skillNames[0]!],
     });
     expect(updated?.name).toBe(`QA Staff ${stamp} A2`);
     expect(updated?.area).toBe('Pasar Baru');
     expect(updated?.photoUrl).toBe('/uploads/qa-a.png');
-    expect(updated?.skills).toEqual(['AC Repair', 'Carpentry']);
+    expect(updated?.skills).toEqual([skillNames[1]!, skillNames[0]!]);
     expect(updated?.phone).toBe(before?.phone);
     expect(updated?.status).toBe('Tersedia');
 
     const record = await repo.findById(id);
-    expect(record?.skills).toBe(JSON.stringify(['AC Repair', 'Carpentry']));
+    expect(record?.skills).toBe(JSON.stringify([skillNames[1]!, skillNames[0]!]));
     expect(record?.trainerId).toBeNull();
+  });
+
+  it('hides an archived service in both the staff list and detail', async () => {
+    await db.update(services)
+      .set({ archivedAt: sql`UTC_TIMESTAMP()`, isActive: false })
+      .where(eq(services.id, serviceIds[1]!));
+    const id = staffIds[0]!;
+    expect((await service.findStaff(id))?.skills).toEqual([skillNames[0]]);
+    expect((await service.listStaff()).find((row) => row.id === String(id))?.skills)
+      .toEqual([skillNames[0]]);
   });
 
   it('photoUrl null eksplisit tersimpan sebagai null', async () => {
@@ -291,7 +320,7 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
     categoryIds.push(Number(category!.insertId));
 
     const [serviceRow] = await db.insert(services).values({
-      categoryId: categoryIds[0]!,
+      categoryId: Number(category!.insertId),
       name: uniq('qa-staff-service'),
       slug: uniq('qa-staff-service').replace(/[^a-z0-9-]/gi, '-'),
       description: 'uji',
@@ -302,7 +331,7 @@ suite('staff repository QA (RUN_DB_TESTS=1)', () => {
     serviceIds.push(Number(serviceRow!.insertId));
 
     const addressId = addressIds[0]!;
-    const serviceId = serviceIds[0]!;
+    const serviceId = Number(serviceRow!.insertId);
     const cleanerId = staffIds[0]!;
 
     async function addBooking(

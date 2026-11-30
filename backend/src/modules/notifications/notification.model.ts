@@ -61,7 +61,7 @@ export async function insertOrderStatusNotification(
 
 export async function upsertPromoNotifications(promo: Promo): Promise<number> {
   const { broadcastPromoNotifications } = await import('../../services/notification.service.js');
-  return broadcastPromoNotifications(await globalDatabase(), promo);
+  return broadcastPromoNotifications(await globalDatabase(), Number(promo.id));
 }
 
 export async function purgeOldNotifications(): Promise<number> {

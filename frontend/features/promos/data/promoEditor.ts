@@ -6,7 +6,6 @@ import { serviceMediaUrl } from '@/lib/service-media';
 export const PROMO_STATUSES = [
   'Aktif',
   'Dijadwalkan',
-  'Berakhir',
   'Nonaktif',
   'Kuota habis',
 ];

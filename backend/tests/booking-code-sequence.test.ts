@@ -82,6 +82,7 @@ class FakeCoreConnection extends EventEmitter {
     // nama field (mis. `ok`); bentuk [[1]] menghasilkan { ok: 1 }.
     if (/GET_LOCK/i.test(sql)) return Promise.resolve([[[1]], []]);
     if (/RELEASE_LOCK/i.test(sql)) return Promise.resolve([[[1]], []]);
+    if (/FROM users/.test(sql)) return Promise.resolve([[{ id: 1 }], []]);
     if (/SELECT id, booking_code/.test(sql)) {
       return Promise.resolve([this.options.existing ?? [], []]);
     }

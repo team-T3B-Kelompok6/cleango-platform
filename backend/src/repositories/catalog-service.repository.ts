@@ -1,4 +1,4 @@
-import { and, asc, avg, count, desc, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, asc, avg, count, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { database } from '../config/database.js';
 import { bookings } from '../models/bookings.js';
 import { reviewPhotos } from '../models/review-photos.js';
@@ -25,10 +25,29 @@ export type CatalogServiceExecutor = Pick<
   'select' | 'insert' | 'update' | 'delete'
 >;
 
+export async function removeCatalogService(
+  executor: Pick<CatalogServiceExecutor, 'delete' | 'update'>,
+  id: number,
+): Promise<boolean> {
+  const available = and(eq(services.id, id), isNull(services.archivedAt));
+  try {
+    const [result] = await executor.delete(services).where(available);
+    return result.affectedRows > 0;
+  } catch (error) {
+    const failure = error as { code?: string; cause?: { code?: string } };
+    if (![failure?.code, failure?.cause?.code].includes('ER_ROW_IS_REFERENCED_2')) throw error;
+    const [result] = await executor.update(services)
+      .set({ isActive: false, archivedAt: sql`UTC_TIMESTAMP()` })
+      .where(available);
+    return result.affectedRows > 0;
+  }
+}
+
 const SERVICE_COLUMNS = {
   id: services.id,
   categoryId: services.categoryId,
   categoryName: serviceCategories.name,
+  categoryIconUrl: serviceCategories.iconUrl,
   name: services.name,
   description: services.description,
   price: services.price,
@@ -43,6 +62,7 @@ type ServiceRow = {
   id: number;
   categoryId: number;
   categoryName: string;
+  categoryIconUrl: string | null;
   name: string;
   description: string | null;
   price: string;
@@ -59,6 +79,7 @@ function toService(row: ServiceRow): Service {
     id: Number(row.id),
     categoryId: Number(row.categoryId),
     categoryName: row.categoryName,
+    categoryIconUrl: row.categoryIconUrl,
     name: row.name,
     description: row.description,
     price: Number(row.price),
@@ -82,6 +103,7 @@ export function createCatalogServiceRepository(executor: CatalogServiceExecutor)
         )
         .where(
           and(
+            isNull(services.archivedAt),
             filters.activeOnly
               ? and(
                   eq(services.isActive, true),
@@ -111,6 +133,7 @@ export function createCatalogServiceRepository(executor: CatalogServiceExecutor)
         .where(
           and(
             eq(services.id, id),
+            isNull(services.archivedAt),
             activeOnly
               ? and(
                   eq(services.isActive, true),
@@ -339,15 +362,12 @@ export function createCatalogServiceRepository(executor: CatalogServiceExecutor)
             ? set
             : { name: sql`${services.name}` },
         )
-        .where(eq(services.id, id));
+        .where(and(eq(services.id, id), isNull(services.archivedAt)));
       return result.affectedRows > 0;
     },
 
     async deleteService(id: number): Promise<boolean> {
-      const [result] = await executor
-        .delete(services)
-        .where(eq(services.id, id));
-      return result.affectedRows > 0;
+      return removeCatalogService(executor, id);
     },
   };
 }

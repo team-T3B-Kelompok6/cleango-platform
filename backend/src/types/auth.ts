@@ -16,6 +16,7 @@ export interface User {
   role: UserRole;
   authProvider: AuthProvider;
   isActive: boolean;
+  archivedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

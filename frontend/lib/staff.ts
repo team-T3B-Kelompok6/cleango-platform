@@ -22,7 +22,7 @@ export type StaffMentor = { id: string; name: string };
 
 type StaffFormOptions = {
   skillOptions: string[];
-  previousSkills: string[];
+  selectedSkills: string[];
   mentors: StaffMentor[];
 };
 
@@ -157,15 +157,15 @@ export function staffFormOptions({
   record?: RecordData;
 }): StaffFormOptions {
   const skillOptions = serviceSkillOptions(services);
-  const previousSkills = Array.isArray(record?.skills)
+  const selectedSkills = Array.isArray(record?.skills)
     ? record.skills.filter(
         (skill): skill is string =>
-          typeof skill === 'string' && !skillOptions.includes(skill),
+          typeof skill === 'string' && skillOptions.includes(skill),
       )
     : [];
   return {
     skillOptions,
-    previousSkills,
+    selectedSkills,
     mentors: staff
       .filter(
         (person) =>

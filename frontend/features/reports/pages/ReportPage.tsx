@@ -1,4 +1,4 @@
-import { list } from '@/lib/api';
+import { get, type ApiListEnvelope } from '@/lib/api';
 import { withOrderWorkTimes } from '@/lib/order-work-times';
 import type { Order, Search } from '@/types';
 import { PageHeader, Pagination } from '@/components/ui';
@@ -32,7 +32,9 @@ export async function ReportPage({ params }: { params: Search }) {
   const tab = reportTab(params.tab);
   const range = reportRange(params);
   const all = params.all === '1';
-  const orders = await withOrderWorkTimes(await list<Order>('orders'));
+  const orders = await withOrderWorkTimes(
+    (await get<ApiListEnvelope<Order>>('/orders?view=report')).data,
+  );
   const visible = completedOrders(orders, month, range);
   const legacyCompletion = visible.filter(
     (order) => !reportCompletionDate(order).fromActual,

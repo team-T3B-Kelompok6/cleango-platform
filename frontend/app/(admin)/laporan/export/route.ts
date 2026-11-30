@@ -1,4 +1,4 @@
-import { ApiError, list } from '@/lib/api';
+import { ApiError, get, type ApiListEnvelope } from '@/lib/api';
 import type { Order } from '@/types';
 import {
   completedOrders,
@@ -25,7 +25,9 @@ export async function GET(request: Request) {
       all: params.get('all'),
     });
     const orders = completedOrders(
-      await withOrderWorkTimes(await list<Order>('orders')),
+      await withOrderWorkTimes(
+        (await get<ApiListEnvelope<Order>>('/orders?view=report')).data,
+      ),
       month,
       range,
     );

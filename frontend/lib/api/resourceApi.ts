@@ -40,7 +40,9 @@ export async function request<T>(
     }
   }
 
-  const match = /^\/(orders|staff|customers)(?:\/([^/?]+))?$/.exec(path);
+  const match = /^\/(orders|staff|customers)(?:\/([^/?]+))?$/.exec(
+    path.split('?')[0] ?? '',
+  );
   if (
     demoEnabled() &&
     !anonymous &&

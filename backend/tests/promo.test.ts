@@ -38,8 +38,8 @@ const valid = {
   minPurchase: 100000,
   scope: 'all',
   serviceIds: [],
-  startsOn: '2026-10-01',
-  endsOn: '2026-10-31',
+  startsOn: '2020-10-01',
+  endsOn: '2099-10-31',
   usageLimit: 100,
   perCustomerLimit: 1,
   stackable: false,
@@ -62,6 +62,17 @@ beforeEach(() => {
 });
 
 describe('admin promo', () => {
+  it('does not announce an active promo before the scheduled start', async () => {
+    const scheduled = { ...valid, startsOn: '2099-10-01' };
+    promoModel.insertPromo.mockResolvedValueOnce({ id: '1', ...scheduled });
+    const response = await request(app)
+      .post('/api/promos')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send(scheduled);
+    expect(response.status).toBe(201);
+    expect(notificationModel.upsertPromoNotifications).not.toHaveBeenCalled();
+  });
+
   it('forbids anonymous listing', async () => {
     expect((await request(app).get('/api/promos')).status).toBe(401);
   });
@@ -87,7 +98,7 @@ describe('admin promo', () => {
     const response = await request(app)
       .post('/api/promos')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ ...valid, endsOn: '2026-09-01' });
+      .send({ ...valid, endsOn: '2020-09-01' });
     expect(response.status).toBe(400);
   });
 

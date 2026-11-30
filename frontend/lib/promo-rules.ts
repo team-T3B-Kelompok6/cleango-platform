@@ -122,8 +122,7 @@ export function isPromo(value: unknown): value is Promo {
 }
 
 export function promoStatus(promo: Promo, today: string) {
-  if (!promo.active) return 'Nonaktif';
-  if (promo.endsOn < today) return 'Berakhir';
+  if (!promo.active || promo.endsOn < today) return 'Nonaktif';
   if (promo.startsOn > today) return 'Dijadwalkan';
   if (promo.usageLimit !== null) {
     const used = promo.activeUsageCount ?? promo.usedCount ?? 0;

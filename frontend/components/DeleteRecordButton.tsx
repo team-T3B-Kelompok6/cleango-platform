@@ -29,6 +29,13 @@ export function DeleteRecordButton({
         <>
           Hapus <strong>{name || '#' + displayId(record.id)}</strong> dari
           daftar?
+          {resource === 'customers' && (
+            <>
+              {' '}
+              Akun tidak bisa masuk lagi. Pesanan hilang dari Kelola Pesanan,
+              dan riwayat transaksi tetap tersedia di Laporan.
+            </>
+          )}
         </>
       }
       action={deleteAction.bind(null, resource, record.id)}

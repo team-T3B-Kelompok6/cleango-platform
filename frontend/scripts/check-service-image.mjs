@@ -40,6 +40,19 @@ assert.equal(
 );
 assert.equal(serviceMediaUrl('', origin), '');
 
+const previousApiUrl = process.env.NEXT_PUBLIC_API_URL;
+try {
+  process.env.NEXT_PUBLIC_API_URL = 'https://cleango.my.id/backend/api';
+  assert.equal(
+    serviceMediaUrl('/uploads/service.png', 'http://backend:3101'),
+    'https://cleango.my.id/uploads/service.png',
+  );
+} finally {
+  if (previousApiUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+  else process.env.NEXT_PUBLIC_API_URL = previousApiUrl;
+}
+
+
 const sourceFiles = [
   'components/ResourceFormServer.tsx',
   'features/services/components/ServiceCard.tsx',

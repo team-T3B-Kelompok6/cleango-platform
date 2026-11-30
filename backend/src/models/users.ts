@@ -32,6 +32,7 @@ export const users = mysqlTable(
       .default('local'),
     isActive: boolean('is_active').notNull().default(sql`1`),
     passwordChangedAt: datetime('password_changed_at', { mode: 'date' }),
+    archivedAt: datetime('archived_at', { mode: 'date' }),
     createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow().onUpdateNow(),
   },

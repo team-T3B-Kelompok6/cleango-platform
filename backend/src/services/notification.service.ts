@@ -8,11 +8,14 @@ import {
   purgeOldNotificationsBatch,
   upsertPromoNotifications as upsertPromoNotificationRows,
 } from '../repositories/notification.repository.js';
+import { createPromoRepository } from '../repositories/promo.repository.js';
+import { findPromo } from './promo.service.js';
 import type { BookingStatus } from '../modules/order/order-status.js';
 import { statusLabel } from '../modules/order/order-status.js';
 import type { Promo } from '../types/promo.js';
 import type {
   CustomerNotificationEvent,
+  NotificationDb,
   NotificationExecutor,
   NotificationInbox,
 } from '../types/notification.js';
@@ -166,28 +169,43 @@ function promoMessage(promo: Promo): string {
 }
 
 export async function broadcastPromoNotifications(
-  db: NotificationExecutor,
-  promo: Promo,
+  db: NotificationDb,
+  promoId: number,
 ): Promise<number> {
-  const title = `Promo baru: ${promo.name}`;
-  const message = promoMessage(promo);
-  const total = await upsertPromoNotificationRows(db, {
-    promoId: Number(promo.id),
-    title,
-    message,
+  const notification = await db.transaction(async (tx) => {
+    const promos = createPromoRepository(tx);
+    if (!(await promos.claimNotification(promoId))) return null;
+    const promo = await findPromo(promoId, tx);
+    if (!promo) throw new Error('Promo yang diklaim tidak ditemukan.');
+    const title = `Promo baru: ${promo.name}`;
+    const message = promoMessage(promo);
+    const total = await upsertPromoNotificationRows(tx, { promoId, title, message });
+    return { title, message, total };
   });
-  // Push OS terpisah dari inbox; kegagalan FCM tidak menggagalkan pembuatan promo.
-  // Import ditunda agar konfigurasi Firebase tidak diinisialisasi pada jalur tes.
+  if (!notification) return 0;
+
+  const { title, message, total } = notification;
+  // Hanya pemenang klaim yang memulai push setelah inbox tersimpan.
   void import('../lib/firebase-push.js')
     .then(({ notifyPromoBroadcast }) =>
       notifyPromoBroadcast({
         title,
         message,
-        eventId: `promo-${promo.id}-${promo.startsOn}-${promo.endsOn}`,
+        eventId: `promo-${promoId}`,
       }),
     )
     .catch(() => {});
   return total;
+}
+
+export async function announceScheduledPromos(db: NotificationDb): Promise<void> {
+  for (const id of await createPromoRepository(db).dueNotificationIds()) {
+    try {
+      await broadcastPromoNotifications(db, id);
+    } catch (error) {
+      console.error('Notifikasi promo terjadwal gagal untuk ID', id, error);
+    }
+  }
 }
 
 // Batch 1000 berurutan; berhenti saat batch terakhir kurang dari 1000.

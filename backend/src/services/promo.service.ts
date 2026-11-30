@@ -3,6 +3,7 @@ import { createPromoRepository } from '../repositories/promo.repository.js';
 import type {
   Promo,
   PromoBanner,
+  PromoExecutor,
   PromoInput,
   PromoPatch,
   PromoScope,
@@ -132,8 +133,8 @@ export async function countPromoUsageByCustomer(
   return repository.countPromoUsageByCustomer(promoId, customerId);
 }
 
-export async function findPromo(id: number): Promise<Promo | null> {
-  const row = await repository.findById(id);
+export async function findPromo(id: number, executor: PromoExecutor = database): Promise<Promo | null> {
+  const row = await createPromoRepository(executor).findById(id);
   return row ? mapPromo(row) : null;
 }
 

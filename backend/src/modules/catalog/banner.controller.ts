@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../lib/AppError.js';
+import { saveCatalogImage } from '../../lib/catalog-image.js';
 import {
   deleteBannerById,
   findBanner,
@@ -124,9 +122,7 @@ export async function uploadImage(
         'VALIDATION_ERROR',
       );
 
-    await mkdir(UPLOAD_DIR, { recursive: true });
-    const name = `${randomUUID()}${extension}`;
-    await writeFile(path.join(UPLOAD_DIR, name), bytes);
+    const name = await saveCatalogImage(bytes, extension, UPLOAD_DIR);
     response.status(201).json({ data: { url: `/${UPLOAD_DIR}/${name}` } });
   } catch (error) {
     next(error);

@@ -5,6 +5,12 @@ const push = vi.hoisted(() => ({ notifyCustomerNotification: vi.fn().mockResolve
 
 vi.mock('../src/lib/db.js', () => ({ pool: db }));
 vi.mock('../src/lib/firebase-push.js', () => push);
+vi.mock('../src/services/order-timing.service.js', () => ({
+  enrichOrdersWithTiming: async (orders: unknown) => orders,
+}));
+vi.mock('../src/services/order-detail.service.js', () => ({
+  orderDetailService: { findPricing: async () => ({}) },
+}));
 
 import { updateBookingById } from '../src/modules/order/order.model.js';
 

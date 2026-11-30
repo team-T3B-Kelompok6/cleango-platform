@@ -10,6 +10,7 @@ let execute: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   existing = [];
   execute = vi.fn(async (sql: string) => {
+    if (sql.includes('FROM users')) return [[{ id: input.customerId }]];
     if (sql.includes('FROM bookings') && sql.includes('customer_id = ?')) return [existing];
     if (sql.includes('FROM services')) return [[{ price: 100000, duration_minutes: 60 }]];
     if (sql.includes('FROM addresses')) return [[{ id: 3 }]];

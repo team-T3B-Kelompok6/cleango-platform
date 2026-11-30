@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Promo } from '@/types/promos';
 import type { Service } from '@/types';
 import { Modal } from '@/components/ui';
@@ -28,6 +28,27 @@ export function PromoDialog({
   onClose: () => void;
 }) {
   const [view, setView] = useState<View>({ kind: 'list' });
+  const [currentDate, setCurrentDate] = useState(today);
+  useEffect(() => {
+    const jakarta = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+    });
+    let timer: ReturnType<typeof setTimeout>;
+    const refreshDate = () => {
+      clearTimeout(timer);
+      const now = new Date();
+      const date = jakarta.format(now);
+      setCurrentDate(date);
+      const nextMidnight = Date.parse(date + 'T00:00:00+07:00') + 86_400_000;
+      timer = setTimeout(refreshDate, nextMidnight - now.getTime());
+    };
+    refreshDate();
+    document.addEventListener('visibilitychange', refreshDate);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshDate);
+    };
+  }, []);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(
     null,
   );
@@ -59,7 +80,7 @@ export function PromoDialog({
         <PromoList
           promos={promos}
           services={services}
-          today={today}
+          today={currentDate}
           message={message}
           notice={notice}
           setNotice={setNotice}
@@ -80,7 +101,7 @@ export function PromoDialog({
         <PromoForm
           initial={view.kind === 'edit' ? view.promo : undefined}
           services={services}
-          today={today}
+          today={currentDate}
           onCancel={() => setView({ kind: 'list' })}
           onSaved={() => {
             setView({ kind: 'list' });

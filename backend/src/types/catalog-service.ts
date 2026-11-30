@@ -6,6 +6,7 @@ export interface Service {
   id: number;
   categoryId: number;
   categoryName: string;
+  categoryIconUrl: string | null;
   name: string;
   description: string | null;
   price: number;

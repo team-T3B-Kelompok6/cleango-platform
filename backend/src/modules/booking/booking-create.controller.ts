@@ -161,6 +161,13 @@ export async function createCustomerBooking(
             'PROMO_REJECTED',
             { promoCode: 'Promo ini sudah Anda pakai sesuai batas.' },
           );
+        if (error.reason === 'PROMO_UNAVAILABLE')
+          throw new AppError(
+            400,
+            'Kode promo sudah tidak berlaku.',
+            'PROMO_REJECTED',
+            { promoCode: 'Hapus kode ini dan coba lagi.' },
+          );
         throw new AppError(
           409,
           'Anda sudah memesan layanan pada slot ini.',

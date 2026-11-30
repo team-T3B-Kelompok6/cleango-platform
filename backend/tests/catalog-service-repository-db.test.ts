@@ -694,7 +694,17 @@ suite('catalog service repository database', () => {
     );
   });
 
-  it('deleteService cascade fasilitas, menolak FK booking, true lalu false', async () => {
+  it('membaca gambar kategori Kamar & Kos dari daftar dan detail layanan', async () => {
+    const category = await createCategory('kamar-kos-icon');
+    const id = await createService(category.id, 'category-icon');
+    const icon = '/uploads/catalog-optimized/aabbcc.webp';
+    await database.update(categories).set({ iconUrl: icon }).where(eq(categories.id, category.id));
+    const list = await repo.listServices({ categoryId: category.id, activeOnly: true, search: null });
+    expect(list).toContainEqual(expect.objectContaining({ id, categoryIconUrl: icon }));
+    expect(await repo.findService(id, true)).toMatchObject({ categoryIconUrl: icon });
+  });
+
+  it('menghapus layanan kosong dan mengarsipkan layanan yang punya riwayat pesanan', async () => {
     const category = await createCategory('delete');
     const withInclusions = await createService(category.id, 'delete-incl');
     await addInclusion(withInclusions, 'Fasilitas', 0);
@@ -728,20 +738,20 @@ suite('catalog service repository database', () => {
     expect(Number(bookingRow?.price)).toBe(100000);
     expect(Number(bookingRow?.duration)).toBe(60);
 
-    let fkError: unknown;
-    try {
-      await repo.deleteService(withBooking);
-    } catch (error) {
-      fkError = error;
-    }
-    expect(fkError).toBeInstanceOf(Error);
-    expect(
-      (fkError as { cause?: { code?: unknown } }).cause,
-    ).toMatchObject({ code: 'ER_ROW_IS_REFERENCED_2' });
-    expect(await repo.findService(withBooking, false)).not.toBeNull();
-
-    // Booking fixture dihapus lebih dulu; FK no-action berhenti menahan layanan.
-    await database.delete(bookings).where(eq(bookings.id, bookingId));
-    expect(await repo.deleteService(withBooking)).toBe(true);
+    const { deletePlatformService, findPlatformService, listPlatformServices } =
+      await import('../src/services/platform-service.service.js');
+    expect(await deletePlatformService(withBooking)).toBe(true);
+    expect(await findPlatformService(withBooking)).toBeNull();
+    expect((await listPlatformServices()).some(({ id }) => id === String(withBooking))).toBe(false);
+    expect(await repo.findService(withBooking, false)).toBeNull();
+    expect(await repo.findService(withBooking, true)).toBeNull();
+    expect(await repo.updateService(withBooking, { isActive: true })).toBe(false);
+    expect(await repo.deleteService(withBooking)).toBe(false);
+    const [retained] = await database.select({
+      serviceId: bookings.serviceId,
+      price: bookings.servicePrice,
+    }).from(bookings).where(eq(bookings.id, bookingId));
+    expect(retained?.serviceId).toBe(withBooking);
+    expect(Number(retained?.price)).toBe(100000);
   });
 });

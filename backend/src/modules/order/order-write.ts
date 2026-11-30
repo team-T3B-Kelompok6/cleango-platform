@@ -97,7 +97,7 @@ async function lockCapacity(connection: PoolConnection) {
 
 async function resolveAddressId(customerId: number): Promise<number> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id FROM addresses WHERE user_id = ? AND is_primary = TRUE LIMIT 1',
+    'SELECT id FROM addresses WHERE user_id = ? AND is_primary = TRUE AND archived_at IS NULL LIMIT 1',
     [customerId],
   );
   if (!rows[0]) throw new Error('ADDRESS_NOT_FOUND');
@@ -126,6 +126,17 @@ export async function insertBooking(input: {
     await lockCapacity(connection);
     locked = true;
     await connection.beginTransaction();
+
+    const [customer] = await connection.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE id = ? AND role = 'customer' AND archived_at IS NULL FOR UPDATE",
+      [input.customerId],
+    );
+    if (!customer.length) throw new AppError(404, 'Pelanggan tidak ditemukan.');
+    const [address] = await connection.execute<RowDataPacket[]>(
+      'SELECT id FROM addresses WHERE id = ? AND user_id = ? AND archived_at IS NULL FOR UPDATE',
+      [addressId, input.customerId],
+    );
+    if (!address.length) throw new Error('ADDRESS_NOT_FOUND');
     const service = await resolveService(connection, input.serviceName);
     positiveDuration(service.duration);
     if (status !== 'cancelled' && status !== 'rescheduled')
@@ -186,11 +197,12 @@ export async function updateBookingById(
          service_id AS serviceId, service_duration_minutes AS duration, promo_id AS promoId,
          DATE_FORMAT(scheduled_date, '%Y-%m-%d') AS date,
          TIME_FORMAT(scheduled_start_time, '%H:%i') AS time,
-         (hold_until > NOW()) AS onHold
+         (hold_until > NOW()) AS onHold,
+         (SELECT u.archived_at FROM users u WHERE u.id = bookings.customer_id) AS customerArchivedAt
        FROM bookings WHERE id = ? FOR UPDATE`,
       [id],
     );
-    if (!rows[0]) {
+    if (!rows[0] || rows[0].customerArchivedAt) {
       await connection.rollback();
       return null;
     }
@@ -441,7 +453,7 @@ export async function deleteBookingById(id: number): Promise<BookingDeleteResult
     await connection.beginTransaction();
 
     const [rows] = await connection.execute<RowDataPacket[]>(
-      'SELECT status FROM bookings WHERE id = ? LIMIT 1',
+      'SELECT b.status FROM bookings b JOIN users u ON u.id = b.customer_id WHERE b.id = ? AND u.archived_at IS NULL LIMIT 1 FOR UPDATE',
       [id],
     );
     if (!rows[0]) {

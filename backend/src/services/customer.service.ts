@@ -1,4 +1,6 @@
 import { database } from '../config/database.js';
+import { AppError } from '../lib/AppError.js';
+import { refreshBookingPayment } from '../modules/payment/payment.model.js';
 import { createCustomerRepository } from '../repositories/customer.repository.js';
 import type { CustomerRecord } from '../types/customer.js';
 import type { Customer, CustomerUpdateInput } from '../types/customer.js';
@@ -70,6 +72,34 @@ export async function updateCustomerById(
   return updated ? mapCustomer(updated) : null;
 }
 
+async function archiveIfReady(id: number): Promise<'missing' | 'blocked' | 'archived'> {
+  return database.transaction(async (tx) => {
+    const customers = createCustomerRepository(tx);
+    if (!(await customers.lockCustomer(id))) return 'missing';
+    if (await customers.hasUnfinishedOrders(id)) return 'blocked';
+    await customers.archiveCustomer(id);
+    await customers.releaseArchivedLogin(id);
+    return 'archived';
+  });
+}
+
 export async function deleteCustomerById(id: number): Promise<boolean> {
-  return repository.deleteCustomer(id);
+  let result = await archiveIfReady(id);
+  if (result === 'blocked') {
+    const bookings = await repository.listCancelledPaymentBookings(id);
+    if (bookings.length) {
+      // Refresh the provider outside the transaction, then recheck under lock.
+      await Promise.allSettled(bookings.map((booking) => refreshBookingPayment(id, booking)));
+      result = await archiveIfReady(id);
+    }
+  }
+
+  if (result === 'blocked') {
+    throw new AppError(
+      409,
+      'Selesaikan atau batalkan semua pesanan dan pastikan pembayaran tertunda sudah tuntas sebelum menghapus pelanggan.',
+      'CUSTOMER_HAS_UNFINISHED_ORDERS',
+    );
+  }
+  return result === 'archived';
 }

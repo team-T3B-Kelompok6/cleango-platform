@@ -142,7 +142,9 @@ export async function updateScheduleById(
 
     const cleanerIds = [...new Set([initialCleanerId, requestedCleanerId])].sort((a, b) => a - b);
     for (const cleanerId of cleanerIds) {
-      const locked = await repository.lockCleaner(cleanerId);
+      const locked = await repository.lockCleaner(
+        cleanerId, input.staff !== undefined && cleanerId === requestedCleanerId,
+      );
       if (!locked) throw new Error('STAFF_NOT_FOUND');
     }
 
@@ -153,6 +155,7 @@ export async function updateScheduleById(
     }
 
     const before = await repository.findSchedule(id);
+    if (!before) rollback(null);
 
     let cleanerId = Number(current.cleanerId);
     const date = input.date ?? current.scheduleDate.toISOString().slice(0, 10);

@@ -142,6 +142,7 @@ class FakeConnection {
   }
 
   async execute(sql: string, args: unknown[] = []): Promise<unknown[]> {
+    if (sql.includes('FROM users')) return [[{ id: args[0] }]];
     if (sql.includes('LEFT JOIN cleaner_assignments'))
       return [
         [

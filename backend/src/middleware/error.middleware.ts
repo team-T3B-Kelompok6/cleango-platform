@@ -3,6 +3,8 @@ import { AppError } from '../lib/AppError.js';
 
 interface CausedError {
   code?: string;
+  message?: string;
+  sqlMessage?: string;
   cause?: unknown;
 }
 
@@ -14,7 +16,7 @@ const LEGACY_DATABASE_CODES = new Set([
 
 const MAX_CAUSE_DEPTH = 8;
 
-function findLegacyDatabaseCode(error: unknown): string | null {
+function findLegacyDatabaseError(error: unknown): CausedError | null {
   const seen = new WeakSet<object>();
   let current: unknown = error;
 
@@ -25,7 +27,7 @@ function findLegacyDatabaseCode(error: unknown): string | null {
 
     const carrier = current as CausedError;
     if (carrier.code !== undefined && LEGACY_DATABASE_CODES.has(carrier.code)) {
-      return carrier.code;
+      return carrier;
     }
     current = carrier.cause;
   }
@@ -44,7 +46,7 @@ function logError(error: unknown): void {
     JSON.stringify({
       name: carrier.name,
       code: carrier.code,
-      legacyCode: findLegacyDatabaseCode(error),
+      legacyCode: findLegacyDatabaseError(error)?.code ?? null,
     }),
   );
 }
@@ -78,8 +80,19 @@ export const globalErrorHandler: ErrorRequestHandler = (
     return;
   }
 
-  const legacyCode = findLegacyDatabaseCode(error);
+  const databaseError = findLegacyDatabaseError(error);
+  const legacyCode = databaseError?.code;
   if (legacyCode === 'ER_DUP_ENTRY') {
+    const message = databaseError?.sqlMessage ?? databaseError?.message ?? '';
+    const key = /for key '([^']+)'\s*$/i.exec(message)?.[1]?.split('.').pop();
+    if (key === 'uq_cleaners_phone') {
+      response.status(409).json({
+        message: 'Nomor WhatsApp sudah digunakan oleh petugas lain.',
+        code: 'STAFF_PHONE_TAKEN',
+        errors: { phone: 'Nomor WhatsApp sudah digunakan oleh petugas lain.' },
+      });
+      return;
+    }
     response
       .status(400)
       .json({ message: 'Data dengan nilai tersebut sudah tersedia' });

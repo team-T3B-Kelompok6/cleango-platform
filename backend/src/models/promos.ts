@@ -39,6 +39,8 @@ export const promos = mysqlTable(
     stackable: boolean('stackable').notNull().default(sql`0`),
     bannerUrl: varchar('banner_url', { length: 500 }),
     deactivatedAt: datetime('deactivated_at', { mode: 'date' }),
+    archivedAt: datetime('archived_at', { mode: 'date' }),
+    notifiedAt: datetime('notified_at', { mode: 'date' }),
     createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow().onUpdateNow(),
   },

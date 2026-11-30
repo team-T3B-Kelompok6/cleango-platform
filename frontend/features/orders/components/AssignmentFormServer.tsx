@@ -21,6 +21,7 @@ export async function AssignmentFormServer({ order }: { order: Order }) {
       service={String(order.service)}
       date={String(order.date)}
       time={String(order.time)}
+      order={order}
       candidates={candidates.map((person) => ({
         name: person.name,
         photo: staffPhotoSource(person.photoUrl),

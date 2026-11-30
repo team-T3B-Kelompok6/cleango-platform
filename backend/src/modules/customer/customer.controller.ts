@@ -95,7 +95,7 @@ export async function deleteCustomer(
   try {
     if (!(await deleteCustomerById(customerId(request.params.id))))
       throw new AppError(404, 'Customer tidak ditemukan.');
-    response.status(200).json({ message: 'Customer berhasil dihapus.' });
+    response.status(200).json({ message: 'Pelanggan berhasil dihapus dari daftar operasional.' });
   } catch (error) {
     next(error);
   }

@@ -17,9 +17,11 @@ import { positiveId, validationError } from '../../utils/resource-validation.js'
 
 const CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,29}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const jakartaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
 
 async function notifyPromo(promo: Awaited<ReturnType<typeof insertPromo>>): Promise<void> {
-  if (!promo.active) return;
+  const today = jakartaDate.format(new Date());
+  if (!promo.active || promo.startsOn > today || promo.endsOn < today) return;
   try {
     await upsertPromoNotifications(promo);
   } catch (error) {
@@ -253,12 +255,7 @@ export async function deletePromo(
 ): Promise<void> {
   try {
     const id = positiveId(request.params.id, 'ID promo');
-    const before = await findPromo(id);
     if (!(await deletePromoById(id))) throw new AppError(404, 'Promo tidak ditemukan.');
-    if (before?.bannerUrl) {
-      const storagePath = storedPathFromUrl(before.bannerUrl);
-      if (storagePath) await removeStoredFile(storagePath);
-    }
     response.status(200).json({ message: 'Promo berhasil dihapus.' });
   } catch (error) {
     next(error);

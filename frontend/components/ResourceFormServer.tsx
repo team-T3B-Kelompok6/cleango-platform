@@ -100,15 +100,14 @@ async function staffFormData(record?: RecordData) {
     list<Staff>('staff'),
     list<Service>('services'),
   ]);
-  const { skillOptions, previousSkills, mentors } = staffFormOptions({
+  const { skillOptions, selectedSkills, mentors } = staffFormOptions({
     staff,
     services,
     record,
   });
   return {
-    initial: record,
+    initial: record ? { ...record, skills: selectedSkills } : undefined,
     skillOptions,
-    previousSkills,
     mentors,
     photoUrl: staffPhotoSource(record?.photoUrl),
     action: saveAction.bind(null, 'staff', record?.id ?? null),

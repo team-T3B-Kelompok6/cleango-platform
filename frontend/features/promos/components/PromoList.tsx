@@ -114,6 +114,7 @@ export function PromoList({
                 promo={promo}
                 services={services}
                 status={promoStatus(promo, today)}
+                expired={promo.endsOn < today}
                 pending={list.pending}
                 busy={list.busyId === promo.id}
                 onEdit={() => onEdit(promo)}

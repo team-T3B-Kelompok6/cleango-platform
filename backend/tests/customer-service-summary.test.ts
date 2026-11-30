@@ -172,6 +172,7 @@ beforeEach(() => {
       duration_label TEXT,
       image_url TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
+      archived_at TEXT,
       created_at TEXT,
       updated_at TEXT
     );

@@ -26,6 +26,7 @@ export type CategoryDeleteResult =
   | 'in_use_by_orders';
 
 export interface PopularServiceCategory {
+  iconUrl: string | null;
   id: string;
   name: string;
   serviceCount: number;

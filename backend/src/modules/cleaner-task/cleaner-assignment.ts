@@ -127,7 +127,7 @@ export async function assignCleaner(input: {
       throw new AppError(409, 'Petugas tidak tersedia.', 'STAFF_UNAVAILABLE');
     }
     const covered = await createScheduleRepository(drizzle(connection)).hasCoveringStart(
-      input.cleanerId, String(booking.date), String(booking.startTime), true,
+      input.cleanerId, String(booking.date), String(booking.startTime), true, !automatic,
     );
     if (!covered) {
       throw new AppError(409, 'Shift petugas tidak mencakup jam pesanan.', 'STAFF_SHIFT_MISMATCH');

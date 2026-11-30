@@ -4,12 +4,14 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   ne,
   notExists,
   sql,
 } from 'drizzle-orm';
 import type { database } from '../config/database.js';
+import { reportAfterBookingId } from '../lib/report-scope.js';
 import { bookingRiskAlerts } from '../models/booking-risk-alerts.js';
 import { bookings } from '../models/bookings.js';
 import { cleanerAssignments } from '../models/cleaner-assignments.js';
@@ -66,12 +68,17 @@ const ALERT_COLUMNS = {
 export function createReportRepository(executor: ReportExecutor) {
   return {
     async getSummary(from: string, to: string, activeStatuses: readonly ReportActiveStatus[]): Promise<ReportSummaryRecord> {
+      const reportFloor = reportAfterBookingId();
+      const bookingScope = reportFloor ? gt(bookings.id, reportFloor) : undefined;
+      const paymentScope = reportFloor ? gt(payments.bookingId, reportFloor) : undefined;
+      const reviewScope = reportFloor ? gt(reviews.bookingId, reportFloor) : undefined;
       const revenue =
           executor
             .select({ value: sql<string | number | null>`COALESCE(SUM(${payments.amount}), 0)` })
             .from(payments)
             .where(
               and(
+                paymentScope,
                 eq(payments.status, 'paid'),
                 sql`DATE(${payments.paidAt}) BETWEEN ${from} AND ${to}`,
               ),
@@ -81,6 +88,7 @@ export function createReportRepository(executor: ReportExecutor) {
             .from(payments)
             .where(
               and(
+                paymentScope,
                 eq(payments.status, 'paid'),
                 sql`DATE(${payments.paidAt}) BETWEEN ${from} AND ${to}`,
               ),
@@ -90,6 +98,7 @@ export function createReportRepository(executor: ReportExecutor) {
             .from(bookings)
             .where(
               and(
+                bookingScope,
                 eq(bookings.status, 'completed'),
                 sql`DATE(${bookings.completedAt}) BETWEEN ${from} AND ${to}`,
               ),
@@ -99,7 +108,8 @@ export function createReportRepository(executor: ReportExecutor) {
             .from(bookings)
             .where(
               and(
-                 inArray(bookings.status, [...activeStatuses]),
+                bookingScope,
+                inArray(bookings.status, [...activeStatuses]),
                 sql`${bookings.scheduledDate} BETWEEN ${from} AND ${to}`,
                 notExists(
                   executor
@@ -120,6 +130,7 @@ export function createReportRepository(executor: ReportExecutor) {
             .from(bookings)
             .where(
               and(
+                bookingScope,
                 eq(bookings.status, 'cancelled'),
                 sql`${bookings.scheduledDate} BETWEEN ${from} AND ${to}`,
               ),
@@ -127,7 +138,7 @@ export function createReportRepository(executor: ReportExecutor) {
       const averageRating = executor
             .select({ value: avg(reviews.rating) })
             .from(reviews)
-            .where(sql`DATE(${reviews.createdAt}) BETWEEN ${from} AND ${to}`);
+            .where(and(reviewScope, sql`DATE(${reviews.createdAt}) BETWEEN ${from} AND ${to}`));
       // Scalar builders tidak dieksekusi terpisah; anchor selalu menghasilkan satu baris.
       const [row] = await executor.select({
         revenue: sql<ReportSummaryRecord['revenue']>`(${revenue})`,

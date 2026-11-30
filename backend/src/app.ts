@@ -11,6 +11,7 @@ import { customerPhotoRouter } from './modules/chatbot/photo.routes.js';
 export function createApp() {
   const app = express();
   const env = getEnv();
+  if (process.env.CLEANGO_TRUST_PROXY === '1') app.set('trust proxy', 1);
 
   app.use(cors({ origin: env.FRONTEND_ORIGIN }));
   app.post(

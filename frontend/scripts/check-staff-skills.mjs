@@ -133,12 +133,16 @@ const record = {
   name: 'Petugas',
   phone: '0812345678',
   status: 'Tersedia',
-  skills: ['Sanitasi'],
+  skills: ['Sanitasi', 'Cuci AC'],
 };
 const staffFormProps = async (args) => (await ResourceFormServer(args)).props;
 const props = await staffFormProps({ resource: 'staff', record });
-assert.deepEqual(props.skillOptions, ['Cuci AC', 'Deep Cleaning Rumah']);
-assert.deepEqual(props.previousSkills, ['Sanitasi']);
+assert.deepEqual(props.skillOptions, [
+  'Cuci AC',
+  'Deep Cleaning Rumah',
+  'Layanan Nonaktif',
+]);
+assert.deepEqual(props.initial.skills, ['Cuci AC']);
 assert.deepEqual(props.mentors, [{ id: '2', name: 'Mentor Aktif' }]);
 const form = (skills) => {
   const data = new FormData();
@@ -152,15 +156,12 @@ await assert.rejects(saveAction('staff', '1', {}, form([])), {
 assert.deepEqual(lastPatch.skills, []);
 assert.equal(lastPatch.status, 'Tersedia');
 assert.equal(uploads, 0);
-assert.ok(
-  (await saveAction('staff', '1', {}, form(['Sanitasi']))).errors.skills,
-);
-assert.equal(writes, 1);
 await assert.rejects(
-  saveAction('staff', '1', {}, form(['Cuci AC', 'Deep Cleaning Rumah'])),
+  saveAction('staff', '1', {}, form(['Sanitasi', 'Cuci AC', 'Deep Cleaning Rumah'])),
   { url: '/petugas?saved=1' },
 );
 assert.equal(writes, 2);
+assert.deepEqual(lastPatch.skills, ['Cuci AC', 'Deep Cleaning Rumah']);
 fail = true;
 const failed = await saveAction(
   'staff',
@@ -173,10 +174,12 @@ assert.ok(failed.errors.skills);
 services = [{ id: '4', name: 'Layanan baru', active: true }];
 const updated = await staffFormProps({ resource: 'staff', record });
 assert.deepEqual(updated.skillOptions, ['Layanan baru']);
-assert.ok(
-  (await saveAction('staff', '1', {}, form(['Cuci AC']))).errors.skills,
-);
-assert.equal(writes, 3);
+fail = false;
+await assert.rejects(saveAction('staff', '1', {}, form(['Cuci AC', 'Layanan baru'])), {
+  url: '/petugas?saved=1',
+});
+assert.deepEqual(lastPatch.skills, ['Layanan baru']);
+assert.equal(writes, 4);
 services = [];
 const empty = await staffFormProps({ resource: 'staff' });
 assert.deepEqual(empty.skillOptions, []);
@@ -188,7 +191,7 @@ await assert.rejects(saveAction('staff', '1', {}, training), {
 });
 assert.deepEqual(lastPatch.skills, []);
 assert.equal(lastPatch.status, 'Masa Training');
-assert.equal(writes, 4);
+assert.equal(writes, 5);
 assert.equal(uploads, 0);
 assert.equal(persistedPhoto, '/uploads/old.png');
 assert.ok(!('photoUrl' in lastPatch));

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import type { database } from '../config/database.js';
 import { adminAuditLogs } from '../models/admin-audit-logs.js';
 import { cleaners } from '../models/cleaners.js';
@@ -27,6 +27,9 @@ const SCHEDULE_COLUMNS = {
   status: staffShifts.status,
   isDaily: staffShifts.isDaily,
 } as const;
+
+const visibleShiftOwner = or(eq(cleaners.isActive, false), ne(cleaners.status, 'offline'));
+const schedulableCleaner = and(eq(cleaners.isActive, true), inArray(cleaners.status, ['available', 'busy']));
 
 const SHIFT_STATE_COLUMNS = {
   cleanerId: staffShifts.cleanerId,
@@ -101,6 +104,7 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
         .select(SCHEDULE_COLUMNS)
         .from(staffShifts)
         .innerJoin(cleaners, eq(staffShifts.cleanerId, cleaners.id))
+        .where(visibleShiftOwner)
         .orderBy(desc(staffShifts.scheduleDate), asc(staffShifts.startTime), desc(staffShifts.id));
       return rows.map(mapSchedule);
     },
@@ -110,7 +114,7 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
         .select(SCHEDULE_COLUMNS)
         .from(staffShifts)
         .innerJoin(cleaners, eq(staffShifts.cleanerId, cleaners.id))
-        .where(eq(staffShifts.id, id))
+        .where(and(eq(staffShifts.id, id), visibleShiftOwner))
         .limit(1);
       return rows[0] ? mapSchedule(rows[0]) : null;
     },
@@ -120,7 +124,7 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
       const rows = await executor
         .select({ id: cleaners.id })
         .from(cleaners)
-        .where(eq(cleaners.name, name))
+        .where(and(eq(cleaners.name, name), schedulableCleaner))
         .limit(1)
         .for('update');
       return rows[0] ?? null;
@@ -131,16 +135,16 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
       const rows = await executor
         .select({ id: cleaners.id })
         .from(cleaners)
-        .where(eq(cleaners.name, name))
+        .where(and(eq(cleaners.name, name), visibleShiftOwner))
         .limit(1);
       return rows[0] ?? null;
     },
 
-    async lockCleaner(cleanerId: number): Promise<{ id: number } | null> {
+    async lockCleaner(cleanerId: number, requireVisible = false): Promise<{ id: number } | null> {
       const rows = await executor
         .select({ id: cleaners.id })
         .from(cleaners)
-        .where(eq(cleaners.id, cleanerId))
+        .where(and(eq(cleaners.id, cleanerId), requireVisible ? visibleShiftOwner : undefined))
         .for('update');
       return rows[0] ?? null;
     },
@@ -163,13 +167,13 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
       return rows[0] ?? null;
     },
 
-// Cover penugasan: start_time <= jam mulai < end_time, shift non-Nonaktif.
-    // Shift berlaku setiap hari hingga dinonaktif; tidak terikat tanggal.
+    // Admin may assign an order whose start is exactly at the end of a shift.
     async hasCoveringStart(
       cleanerId: number,
-      _date: string,
+      date: string,
       start: string,
       lock = false,
+      includeShiftEnd = true,
     ): Promise<boolean> {
       const query = executor
         .select({ id: staffShifts.id })
@@ -178,7 +182,10 @@ export function createScheduleRepository(executor: ScheduleExecutor) {
           and(
             eq(staffShifts.cleanerId, cleanerId),
             sql`TIME_TO_SEC(${staffShifts.startTime}) <= TIME_TO_SEC(${start})`,
-            sql`TIME_TO_SEC(${staffShifts.endTime}) > TIME_TO_SEC(${start})`,
+            includeShiftEnd
+              ? sql`TIME_TO_SEC(${staffShifts.endTime}) >= TIME_TO_SEC(${start})`
+              : sql`TIME_TO_SEC(${staffShifts.endTime}) > TIME_TO_SEC(${start})`,
+            or(eq(staffShifts.isDaily, true), sql`${staffShifts.scheduleDate} = ${date}`),
             ne(staffShifts.status, 'Nonaktif'),
           ),
         )

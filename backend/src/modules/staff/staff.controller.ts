@@ -57,8 +57,8 @@ async function skillsValue(value: unknown): Promise<string[]> {
     });
   if (!skills.length) return [];
   const available = (
-    await findServices({ search: null, categoryId: null, activeOnly: true })
-  ).map((service) => service.name);
+    await findServices({ search: null, categoryId: null, activeOnly: false })
+  ).map((service) => service.name.trim());
   if (skills.some((skill) => !available.includes(skill)))
     validationError({
       skills: 'Daftar layanan sudah berubah. Pilih kembali keahlian petugas.',
@@ -109,10 +109,13 @@ async function inputFrom(
   if (status !== undefined) input.status = status;
   if (!partial || body.photoUrl !== undefined)
     input.photoUrl = photoUrlValue(body.photoUrl);
-  if (!partial || body.skills !== undefined)
-    input.skills = await skillsValue(body.skills);
-
   const effectiveStatus = status ?? currentStatus;
+  if (effectiveStatus === 'Masa Training' && (status !== undefined || body.skills !== undefined))
+    input.skills = [];
+  else if (!partial || body.skills !== undefined)
+    input.skills = await skillsValue(body.skills);
+  else if (currentStatus === 'Masa Training' && status !== undefined)
+    input.skills = [];
   if (effectiveStatus !== undefined) {
     if (effectiveStatus !== 'Masa Training') {
       if (

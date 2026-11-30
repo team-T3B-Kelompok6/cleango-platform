@@ -44,7 +44,7 @@ export function scheduleCovers(
     !!shift &&
     taskStart !== null &&
     taskStart >= shift[0] &&
-    taskStart < shift[1]
+    taskStart <= shift[1]
   );
 }
 export function linkedOrders(schedule: Schedule, orders: Order[]) {

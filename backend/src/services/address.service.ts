@@ -1,3 +1,4 @@
+import { AppError } from '../lib/AppError.js';
 import { database } from '../config/database.js';
 import { createDrizzleUnitOfWork } from '../db/uow.js';
 import {
@@ -80,14 +81,14 @@ export async function updateAddressById(
 }
 
 export async function deleteAddressById(id: number, userId: number): Promise<boolean> {
-  const existing = await readRepository.findById(id, userId);
-  if (!existing) return false;
-
-  await unitOfWork.run(async (repository) => {
-    await repository.deleteOwnedAddress(id, userId);
-    if (existing.isPrimary) {
-      await repository.promoteOldest(userId);
+  return unitOfWork.run(async (repository) => {
+    const existing = await repository.findById(id, userId, true);
+    if (!existing) return false;
+    if (await repository.hasActiveBookings(id)) {
+      throw new AppError(409, 'Alamat masih digunakan oleh pesanan aktif.', 'ADDRESS_IN_USE');
     }
+    await repository.archiveOwnedAddress(id, userId);
+    if (existing.isPrimary) await repository.promoteOldest(userId);
+    return true;
   });
-  return true;
 }

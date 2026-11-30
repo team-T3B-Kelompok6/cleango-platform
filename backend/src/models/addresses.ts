@@ -30,6 +30,7 @@ export const addresses = mysqlTable(
     landmark: varchar('landmark', { length: 255 }),
     latitude: decimal('latitude', { precision: 10, scale: 7 }),
     longitude: decimal('longitude', { precision: 10, scale: 7 }),
+    archivedAt: timestamp('archived_at', { mode: 'date' }),
     isPrimary: boolean('is_primary').notNull().default(sql`0`),
     createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow().onUpdateNow(),

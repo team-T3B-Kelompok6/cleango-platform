@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { checkSharedRateLimit, sharedRateLimitsEnabled } from '../lib/shared-rate-limit.js';
 
 /** Bounded local protection; forwarded headers are trusted only by Express configuration. */
 export function createPasswordResetLimit(
@@ -8,9 +9,26 @@ export function createPasswordResetLimit(
   now = Date.now,
 ): RequestHandler {
   const clients = new Map<string, { count: number; expires: number }>();
-  return (request, response, next) => {
-    const time = now();
+  return async (request, response, next) => {
     const key = request.ip ?? request.socket.remoteAddress ?? 'unknown';
+    if (sharedRateLimitsEnabled()) {
+      response.setHeader('Cache-Control', 'no-store');
+      try {
+        const result = await checkSharedRateLimit(`password-reset-${limit}`, key, limit, windowMs);
+        if (result.allowed) {
+          next();
+        } else {
+          response.setHeader('Retry-After', String(result.retryAfterSeconds));
+          response.status(429).json({
+            message: 'Terlalu banyak permintaan pemulihan. Coba lagi nanti.',
+          });
+        }
+      } catch {
+        response.status(503).json({ message: 'Pemulihan sandi sedang sibuk. Coba lagi nanti.' });
+      }
+      return;
+    }
+    const time = now();
     let client = clients.get(key);
     if (client && client.expires <= time) {
       clients.delete(key);

@@ -107,6 +107,7 @@ export function Modal({
       }
       aria-labelledby={titleId}
       onCancel={(event) => {
+        event.stopPropagation();
         event.preventDefault();
         requestClose();
       }}

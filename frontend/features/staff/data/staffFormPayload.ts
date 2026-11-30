@@ -34,7 +34,9 @@ export function appendStaffForm(
   form.set('phone', values.phone);
   form.set('status', values.status);
   form.set('trainerId', values.trainerId);
-  for (const skill of values.skills) form.append('skills', skill);
+  if (!isStaffTraining(values)) {
+    for (const skill of values.skills) form.append('skills', skill);
+  }
   if (photo.file) form.set('staffPhoto', photo.file);
   form.set('removeStaffPhoto', String(photo.removed));
 }

@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn(), getConnection: vi.fn() }));
 vi.mock('../src/lib/db.js', () => ({ pool: db }));
+vi.mock('../src/services/order-timing.service.js', () => ({
+  enrichOrdersWithTiming: async (orders: unknown) => orders,
+}));
+vi.mock('../src/services/order-detail.service.js', () => ({
+  orderDetailService: { findPricing: async () => ({}) },
+}));
 import { addDays, createBooking } from '../src/modules/booking/booking.model.js';
 import { insertBooking, updateBookingById } from '../src/modules/order/order.model.js';
 

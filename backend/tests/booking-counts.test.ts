@@ -80,12 +80,12 @@ beforeEach(() => {
   db = new DatabaseSync(':memory:');
   transport.use(db);
   db.exec(`
-    CREATE TABLE users (id INTEGER, name TEXT, email TEXT, phone TEXT, is_active INTEGER, created_at TEXT, role TEXT);
-    CREATE TABLE addresses (user_id INTEGER, street_address TEXT, city TEXT, is_primary INTEGER);
+    CREATE TABLE users (id INTEGER, name TEXT, email TEXT, phone TEXT, is_active INTEGER, created_at TEXT, role TEXT, archived_at TEXT);
+    CREATE TABLE addresses (user_id INTEGER, street_address TEXT, city TEXT, is_primary INTEGER, archived_at TEXT);
     CREATE TABLE bookings (id INTEGER, customer_id INTEGER, total_amount INTEGER, status TEXT, scheduled_date TEXT, completed_at TEXT);
     CREATE TABLE payments (id INTEGER PRIMARY KEY, booking_id INTEGER UNIQUE, method TEXT, status TEXT, amount INTEGER, paid_at TEXT);
-    CREATE TABLE reviews (rating INTEGER, created_at TEXT);
-    INSERT INTO users VALUES (1, 'Customer', 'test@example.invalid', NULL, 1, '2026-11-01 00:00:00', 'customer');
+    CREATE TABLE reviews (booking_id INTEGER, rating INTEGER, created_at TEXT);
+    INSERT INTO users VALUES (1, 'Customer', 'test@example.invalid', NULL, 1, '2026-11-01 00:00:00', 'customer', NULL);
     INSERT INTO bookings VALUES
       (1, 1, 100, 'awaiting_payment', '2026-11-15', NULL),
       (2, 1, 200, 'awaiting_payment', '2026-11-15', NULL),
@@ -107,7 +107,10 @@ beforeEach(() => {
       (9, 'qris', 'paid', 900, '2026-11-15');
   `);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 it('customer list and detail count only accepted bookings, retaining unpaid cash and historical admin rows', async () => {
   // Paid digital + confirmed cash + admin-created + completed + cancelled; never checkout drafts.
@@ -130,5 +133,25 @@ it('verified digital payment moves a stored checkout into counts once, without c
 it('dashboard active counts match confirmed digital/cash/admin rows, preserving settled revenue and history', async () => {
   expect(await getReportSummary('2026-11-01', '2026-11-30')).toMatchObject({
     activeOrders: 3, completedOrders: 1, cancelledOrders: 1, paidOrders: 2, revenue: 1500,
+  });
+});
+
+it('starts reports after the configured booking ID while preserving operational rows', async () => {
+  vi.stubEnv('CLEANGO_REPORT_AFTER_BOOKING_ID', '10');
+  db.exec("INSERT INTO reviews VALUES (9, 1, '2026-11-15')");
+  expect(await getReportSummary('2026-11-01', '2026-11-30')).toMatchObject({
+    activeOrders: 0, completedOrders: 0, cancelledOrders: 0, paidOrders: 0,
+    revenue: 0, averageRating: null,
+  });
+  expect(await findCustomer(1)).toMatchObject({ orderCount: 5 });
+  db.exec(`
+    INSERT INTO bookings VALUES (11, 1, 1100, 'completed', '2026-11-15', '2026-11-15');
+    INSERT INTO payments (booking_id, method, status, amount, paid_at)
+      VALUES (11, 'qris', 'paid', 1100, '2026-11-15');
+    INSERT INTO reviews VALUES (11, 5, '2026-11-15');
+  `);
+  expect(await getReportSummary('2026-11-01', '2026-11-30')).toMatchObject({
+    activeOrders: 0, completedOrders: 1, cancelledOrders: 0, paidOrders: 1,
+    revenue: 1100, averageRating: 5,
   });
 });

@@ -8,15 +8,27 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const root = path.resolve(import.meta.dirname, '..');
 
-const module = { exports: {} };
-const code = ts.transpileModule(
-  readFileSync(path.join(root, 'lib/pagination.ts'), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS } },
-).outputText;
-vm.runInThisContext('(function(require,module,exports){' + code + '\n})', {
-  filename: 'lib/pagination.ts',
-})(require, module, module.exports);
-const pagination = module.exports;
+function load(relativePath) {
+  const module = { exports: {} };
+  const code = ts.transpileModule(
+    readFileSync(path.join(root, relativePath), 'utf8'),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  ).outputText;
+  vm.runInThisContext('(function(require,module,exports){' + code + '\n})', {
+    filename: relativePath,
+  })(
+    (id) => (id.startsWith('@/') ? load(id.slice(2) + '.ts') : require(id)),
+    module,
+    module.exports,
+  );
+  return module.exports;
+}
+const pagination = load('lib/pagination.ts');
 
 const records = Array.from({ length: 23 }, (_, index) => index + 1);
 
@@ -64,6 +76,24 @@ assert.deepEqual(pagination.pageWindow(1, 10), [1, 2, '…', 10]);
 assert.deepEqual(pagination.pageWindow(5, 10), [1, '…', 4, 5, 6, '…', 10]);
 assert.deepEqual(pagination.pageWindow(10, 10), [1, '…', 9, 10]);
 
-console.log(
-  'PASS paginasi: parse, potong 10, jepit halaman, tautan, jendela nomor',
-);
+const { paginateSchedules } = load('features/schedules/data/scheduleRules.ts');
+const { scheduleShifts } = load('lib/resources.ts');
+const morning = Array.from({ length: 7 }, (_, index) => ({
+  id: 'pagi-' + index,
+  staff: 'Petugas Pagi ' + index,
+  time: scheduleShifts[0].time,
+}));
+const afternoon = Array.from({ length: 6 }, (_, index) => ({
+  id: 'siang-' + index,
+  staff: 'Petugas Siang ' + index,
+  time: scheduleShifts[1].time,
+}));
+const shifts = [...morning, ...afternoon];
+const shiftPage = paginateSchedules(shifts);
+assert.deepEqual(shiftPage.shown, [...morning.slice(0, 6), ...afternoon]);
+assert.equal(shiftPage.pageCount, 2);
+assert.deepEqual([shiftPage.from, shiftPage.to, shiftPage.total], [1, 12, 13]);
+assert.deepEqual(paginateSchedules(shifts, 2).shown, [morning[6]]);
+assert.equal(paginateSchedules(afternoon).pageCount, 1);
+
+console.log('PASS paginasi, termasuk enam kartu jadwal per shift.');

@@ -1,4 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
+import { reportAfterBookingId } from '../../lib/report-scope.js';
 import { addressSql } from '../../lib/address-display.js';
 import { statusLabel } from './order-status.js';
 import { pool } from '../../lib/db.js';
@@ -21,6 +22,7 @@ export type DatabaseOrderStatus =
 interface OrderRow extends RowDataPacket {
   id: number;
   customerId: number;
+  customerArchived: number | boolean;
   customer: string;
   address: string;
   latitude: number | string | null;
@@ -42,6 +44,7 @@ interface OrderRow extends RowDataPacket {
 export interface Order extends OrderTiming {
   id: string;
   customerId: string;
+  customerArchived: boolean;
   customer: string;
   address: string;
   latitude: number | null;
@@ -73,6 +76,7 @@ export interface Order extends OrderTiming {
 
 const orderSelect = `SELECT b.id, b.customer_id AS customerId,
   u.name AS customer,
+  (u.archived_at IS NOT NULL) AS customerArchived,
   ${addressSql('a')} AS address,
   a.latitude, a.longitude,
   s.name AS service, b.total_amount AS price,
@@ -104,6 +108,7 @@ function mapOrder(row: OrderRow): Order {
   return {
     id: String(row.id),
     customerId: String(row.customerId),
+    customerArchived: Boolean(row.customerArchived),
     customer: row.customer,
     address: row.address,
     latitude: row.latitude === null ? null : Number(row.latitude),
@@ -127,12 +132,16 @@ function mapOrder(row: OrderRow): Order {
   };
 }
 
-export async function listOrders(): Promise<Order[]> {
+export async function listOrders(includeArchivedCustomers = false): Promise<Order[]> {
+  const reportFloor = includeArchivedCustomers ? reportAfterBookingId() : 0;
   const [rows] = await pool.query<OrderRow[]>(
     `${orderSelect}
      WHERE (p.id IS NULL OR p.method = 'cash' OR p.status IN ('paid', 'refunded'))
         AND b.status <> 'awaiting_payment'
+        ${includeArchivedCustomers ? '' : 'AND u.archived_at IS NULL'}
+        ${reportFloor ? 'AND b.id > ?' : ''}
       ORDER BY b.created_at DESC, b.id DESC`,
+    reportFloor ? [reportFloor] : [],
   );
   const visible = await filterAdminOrderRows(rows);
   return enrichOrdersWithTiming(visible.map(mapOrder));
@@ -140,7 +149,7 @@ export async function listOrders(): Promise<Order[]> {
 
 export async function findOrder(id: number): Promise<Order | null> {
   const [rows] = await pool.query<OrderRow[]>(
-    `${orderSelect} WHERE b.id = ? LIMIT 1`,
+    `${orderSelect} WHERE b.id = ? AND u.archived_at IS NULL LIMIT 1`,
     [id],
   );
   const row = rows[0];

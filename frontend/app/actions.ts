@@ -57,8 +57,7 @@ export async function saveAction(
         errors[field.name] = 'Isi rupiah bulat, nol atau lebih.';
       data[field.name] = n;
     } else if (field.kind === 'boolean') {
-      if (raw !== 'true' && raw !== 'false')
-        errors[field.name] = 'Pilih status yang valid.';
+      // Checkbox tidak dicentang tidak ikut sertakan FormData → treated as false.
       data[field.name] = raw === 'true';
     } else if (field.lines)
       data[field.name] = String(raw)
@@ -158,18 +157,13 @@ export async function saveAction(
   let saved: RecordData;
   try {
     if (resource === 'staff') {
-    const apiServices = await list<Service>('services');
-    const available = serviceSkillOptions(apiServices);
-    const skills = (data.skills as string[]) ?? [];
-    if (skills.some((skill) => !available.includes(skill)))
-      return {
-        errors: {
-          skills: 'Pilih keahlian dari layanan yang tersedia.',
-        },
-        values,
-      };
-    data.skills = skills;
-  }
+      const available = new Set(
+        serviceSkillOptions(await list<Service>('services')),
+      );
+      data.skills = (data.skills as string[]).filter((skill) =>
+        available.has(skill),
+      );
+    }
     if (resource === 'orders') {
       const [staff, current, schedules, orders] = await Promise.all([
         list<Staff>('staff'),
@@ -248,7 +242,7 @@ export async function saveAction(
         !staff.some(
           (person) =>
             person.name === data.staff &&
-            (previous?.staff === person.name ||
+            ((previous?.staff === person.name && person.status !== 'Masa Training') ||
               ['Tersedia', 'Bertugas'].includes(person.status)),
         )
       )

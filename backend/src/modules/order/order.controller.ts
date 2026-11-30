@@ -14,12 +14,12 @@ import { positiveId, requiredText } from '../../utils/resource-validation.js';
 import { ORDER_STATUSES } from './order.model.js';
 
 export async function getOrders(
-  _request: Request,
+  request: Request,
   response: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    response.status(200).json({ data: await listOrders() });
+    response.status(200).json({ data: await listOrders(request.query.view === 'report') });
   } catch (error) {
     next(error);
   }
@@ -156,7 +156,7 @@ export async function createOrder(
 
 async function findCustomerByName(name: string): Promise<number> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id FROM users WHERE role = 'customer' AND name = ? LIMIT 1",
+    "SELECT id FROM users WHERE role = 'customer' AND archived_at IS NULL AND name = ? LIMIT 1",
     [name],
   );
   if (!rows[0])

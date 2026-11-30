@@ -21,8 +21,8 @@ export function Sidebar({
     >
       <div
         className={cn(
-          'flex items-center gap-10 border-b border-line pb-21',
-          collapsed && 'flex-col gap-9 px-0 pb-16',
+          'relative flex items-center border-b border-line pb-21',
+          collapsed && 'justify-center pb-16',
         )}
       >
         <Link
@@ -42,15 +42,21 @@ export function Sidebar({
           }
           aria-expanded={!collapsed}
           onClick={onToggle}
-          className="inline-flex min-w-36 shrink-0 items-center justify-center rounded-control p-6 text-ink-soft transition-colors hover:bg-surface-tint"
+          className={cn(
+            'absolute bottom-0 z-10 inline-flex h-32 w-36 translate-y-1/2 items-center justify-center rounded-control bg-surface text-ink-soft transition-colors hover:bg-surface-tint',
+            collapsed ? 'left-1/2 -translate-x-1/2' : 'right-0',
+          )}
         >
           <Icon
             name="chevron"
-            className={cn('transition-transform', collapsed && '-rotate-90')}
+            className={cn(
+              'transition-transform',
+              collapsed ? '' : '-rotate-180',
+            )}
           />
         </button>
       </div>
-      <div className="pt-16">
+      <div className="pt-25">
         <SidebarNav showLabels={!collapsed} />
       </div>
       <div className="mt-auto border-t border-line pt-16">

@@ -2,6 +2,7 @@ import { database } from '../config/database.js';
 import { eq } from 'drizzle-orm';
 import { AppError } from '../lib/AppError.js';
 import { createStaffRepository } from '../repositories/staff.repository.js';
+import { findServices } from './catalog-service.service.js';
 import { cleanerAssignments } from '../models/cleaner-assignments.js';
 import type {
   Staff,
@@ -31,19 +32,32 @@ function databaseStatus(status: StaffStatus): {
   return { status: 'offline', active: false };
 }
 
-function parseSkills(value: string | null): string[] {
+function parseSkills(value: string | null, available: Set<string>): string[] {
   if (!value) return [];
   try {
     const parsed: unknown = JSON.parse(value);
     return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === 'string')
+      ? parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => available.has(item))
       : [];
   } catch {
     return [];
   }
 }
 
-function mapStaff(row: StaffRecord): Staff {
+async function availableSkillNames(): Promise<Set<string>> {
+  const services = await findServices({
+    search: null,
+    categoryId: null,
+    activeOnly: false,
+  });
+  return new Set(services.map((service) => service.name.trim()));
+}
+
+function mapStaff(row: StaffRecord, available: Set<string>): Staff {
+  const status = apiStatus(row);
   return {
     id: String(row.id),
     name: row.name,
@@ -52,9 +66,9 @@ function mapStaff(row: StaffRecord): Staff {
     photoUrl: row.photoUrl ?? null,
     trainerId: row.trainerId == null ? null : String(row.trainerId),
     trainerName: row.trainerName ?? null,
-    mentorMaterials: parseSkills(row.trainerSkills),
-    skills: parseSkills(row.skills),
-    status: apiStatus(row),
+    mentorMaterials: parseSkills(row.trainerSkills, available),
+    skills: status === 'Masa Training' ? [] : parseSkills(row.skills, available),
+    status,
     completedBookings: Number(row.completedBookings ?? 0),
   };
 }
@@ -66,7 +80,8 @@ function writeFields(input: Partial<StaffInput>): StaffWriteFields {
   if (input.area !== undefined) fields.area = input.area;
   if (input.photoUrl !== undefined) fields.photoUrl = input.photoUrl;
   if (input.trainerId !== undefined) fields.trainerId = input.trainerId;
-  if (input.skills !== undefined) fields.skills = JSON.stringify(input.skills);
+  if (input.status === 'Masa Training') fields.skills = '[]';
+  else if (input.skills !== undefined) fields.skills = JSON.stringify(input.skills);
   if (input.status !== undefined) {
     const mapped = databaseStatus(input.status);
     fields.status = mapped.status;
@@ -76,13 +91,16 @@ function writeFields(input: Partial<StaffInput>): StaffWriteFields {
 }
 
 export async function listStaff(): Promise<Staff[]> {
-  const rows = await repository.list();
-  return rows.map(mapStaff);
+  const [rows, available] = await Promise.all([
+    repository.list(),
+    availableSkillNames(),
+  ]);
+  return rows.map((row) => mapStaff(row, available));
 }
 
 export async function findStaff(id: number): Promise<Staff | null> {
   const row = await repository.findById(id);
-  return row ? mapStaff(row) : null;
+  return row ? mapStaff(row, await availableSkillNames()) : null;
 }
 
 export async function insertStaff(input: StaffInput): Promise<Staff> {
@@ -93,7 +111,7 @@ export async function insertStaff(input: StaffInput): Promise<Staff> {
     area: input.area,
     photoUrl: input.photoUrl ?? null,
     trainerId: input.trainerId ?? null,
-    skills: JSON.stringify(input.skills ?? []),
+    skills: JSON.stringify(input.status === 'Masa Training' ? [] : input.skills ?? []),
     status: mapped.status,
     isActive: mapped.active,
   });

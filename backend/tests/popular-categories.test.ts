@@ -6,7 +6,7 @@ const capturedQueries = vi.hoisted(() => [] as CapturedQuery[]);
 
 // Satu baris sintetis; expected DTO menurunkan semua nilai dari sini, bukan seed.
 const transportRows = vi.hoisted(() => [
-  { id: 7, name: 'Motor', serviceCount: 3, orderCount: 2, firstServiceId: 11 },
+  { id: 7, name: 'Motor', iconUrl: '/uploads/catalog-optimized/motor.webp', serviceCount: 3, orderCount: 2, firstServiceId: 11 },
 ]);
 
 // Boundary Drizzle: service/repository asli berjalan di atas transport
@@ -17,6 +17,7 @@ vi.mock('../src/config/database.js', async () => {
   const fieldOrder = [
     'id',
     'name',
+    'iconUrl',
     'serviceCount',
     'orderCount',
     'firstServiceId',
@@ -51,6 +52,7 @@ describe('popular service categories', () => {
       {
         id: '7',
         name: 'Motor',
+        iconUrl: '/uploads/catalog-optimized/motor.webp',
         serviceCount: 3,
         orderCount: 2,
         firstServiceId: '11',

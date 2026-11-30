@@ -1,5 +1,6 @@
-import { and, asc, count, desc, eq, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type { database } from '../config/database.js';
+import { bookings } from '../models/bookings.js';
 import { addresses } from '../models/addresses.js';
 import type { Address, AddressInput } from '../types/address.js';
 
@@ -64,17 +65,15 @@ export function createAddressRepository(executor: AddressExecutor) {
       const rows = await executor
         .select(ADDRESS_COLUMNS)
         .from(addresses)
-        .where(eq(addresses.userId, userId))
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt)))
         .orderBy(desc(addresses.isPrimary), asc(addresses.createdAt), asc(addresses.id));
       return rows.map(mapAddress);
     },
 
-    async findById(id: number, userId: number): Promise<Address | null> {
-      const rows = await executor
-        .select(ADDRESS_COLUMNS)
-        .from(addresses)
-        .where(and(eq(addresses.id, id), eq(addresses.userId, userId)))
-        .limit(1);
+    async findById(id: number, userId: number, lock = false): Promise<Address | null> {
+      const query = executor.select(ADDRESS_COLUMNS).from(addresses)
+        .where(and(eq(addresses.id, id), eq(addresses.userId, userId), isNull(addresses.archivedAt))).limit(1);
+      const rows = await (lock ? query.for('update') : query);
       return rows[0] ? mapAddress(rows[0]) : null;
     },
 
@@ -82,7 +81,7 @@ export function createAddressRepository(executor: AddressExecutor) {
       const rows = await executor
         .select({ total: count() })
         .from(addresses)
-        .where(eq(addresses.userId, userId));
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt)));
       return rows[0]?.total ?? 0;
     },
 
@@ -91,7 +90,7 @@ export function createAddressRepository(executor: AddressExecutor) {
       const rows = await executor
         .select({ total: count() })
         .from(addresses)
-        .where(eq(addresses.userId, userId))
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt)))
         .for('update');
       return rows[0]?.total ?? 0;
     },
@@ -100,7 +99,7 @@ export function createAddressRepository(executor: AddressExecutor) {
       const rows = await executor
         .select({ total: count() })
         .from(addresses)
-        .where(and(eq(addresses.userId, userId), eq(addresses.isPrimary, true)));
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt), eq(addresses.isPrimary, true)));
       return rows[0]?.total ?? 0;
     },
 
@@ -108,14 +107,14 @@ export function createAddressRepository(executor: AddressExecutor) {
       await executor
         .update(addresses)
         .set({ isPrimary: false })
-        .where(eq(addresses.userId, userId));
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt)));
     },
 
     async unsetPrimaryExcept(userId: number, id: number): Promise<void> {
       await executor
         .update(addresses)
         .set({ isPrimary: false })
-        .where(and(eq(addresses.userId, userId), ne(addresses.id, id)));
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt), ne(addresses.id, id)));
     },
 
     async insertAddress(userId: number, input: AddressInput): Promise<number> {
@@ -156,13 +155,21 @@ export function createAddressRepository(executor: AddressExecutor) {
           longitude: toDecimal(fields.longitude),
           isPrimary: fields.isPrimary,
         })
-        .where(and(eq(addresses.id, id), eq(addresses.userId, userId)));
+        .where(and(eq(addresses.id, id), eq(addresses.userId, userId), isNull(addresses.archivedAt)));
     },
 
-    async deleteOwnedAddress(id: number, userId: number): Promise<boolean> {
+    async hasActiveBookings(id: number): Promise<boolean> {
+      const [row] = await executor.select({ id: bookings.id }).from(bookings)
+        .where(and(eq(bookings.addressId, id), notInArray(bookings.status, ['completed', 'cancelled'])))
+        .limit(1).for('update');
+      return row !== undefined;
+    },
+
+    async archiveOwnedAddress(id: number, userId: number): Promise<boolean> {
       const [result] = await executor
-        .delete(addresses)
-        .where(and(eq(addresses.id, id), eq(addresses.userId, userId)));
+        .update(addresses)
+        .set({ archivedAt: sql`CURRENT_TIMESTAMP`, isPrimary: false })
+        .where(and(eq(addresses.id, id), eq(addresses.userId, userId), isNull(addresses.archivedAt)));
       return (result?.affectedRows ?? 0) > 0;
     },
 
@@ -170,7 +177,7 @@ export function createAddressRepository(executor: AddressExecutor) {
       await executor
         .update(addresses)
         .set({ isPrimary: true })
-        .where(eq(addresses.userId, userId))
+        .where(and(eq(addresses.userId, userId), isNull(addresses.archivedAt)))
         .orderBy(asc(addresses.id))
         .limit(1);
     },

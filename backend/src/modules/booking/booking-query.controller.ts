@@ -123,6 +123,8 @@ export async function listMyBookings(
         recipientPhone: row.recipientPhone ?? null,
         landmark: row.landmark ?? '',
         cleanerName: row.cleanerName ?? null,
+        cleanerPhotoUrl: row.cleanerPhotoUrl ?? null,
+        cleanerPhone: row.cleanerPhone ?? null,
         cleanerCompletedBookings:
           row.cleanerCompletedBookings == null
             ? null

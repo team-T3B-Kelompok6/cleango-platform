@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { notifications } from '../models/notifications.js';
 import { promos } from '../models/promos.js';
 import { users } from '../models/users.js';
+import { visiblePromo } from './promo.repository.js';
 import type {
   Notification,
   NotificationExecutor,
@@ -38,9 +39,8 @@ function promoVisible() {
     ne(notifications.type, 'promo'),
     and(
       isNotNull(promos.id),
-      eq(promos.isActive, true),
-      lte(promos.startsAt, sql`NOW()`),
-      gt(promos.endsAt, sql`NOW()`),
+      isNotNull(promos.notifiedAt),
+      visiblePromo,
       or(isNull(promos.quota), lt(promos.usedCount, promos.quota)),
     ),
   );

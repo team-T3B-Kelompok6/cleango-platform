@@ -48,6 +48,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
   async function insertCleaner(name: string): Promise<number> {
     const [result] = await db.insert(cleaners).values({
       name,
+      status: 'available',
       phone: `08${String(stamp).slice(-11)}${cleanerIds.length}`,
     });
     const id = Number(result.insertId);
@@ -153,6 +154,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
     expect(ours).toEqual([
       {
         id: String(shiftB),
+        isDaily: false,
         date: '2099-01-15',
         time: '08.00–09.00 WIB',
         staff: cleanerBName,
@@ -160,6 +162,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
       },
       {
         id: String(shiftA),
+        isDaily: false,
         date: '2099-01-15',
         time: '08.00–10.00 WIB',
         staff: cleanerAName,
@@ -167,6 +170,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
       },
       {
         id: String(shiftC),
+        isDaily: false,
         date: '2099-01-14',
         time: '09.00–11.00 WIB',
         staff: cleanerAName,
@@ -177,12 +181,31 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
 
   it('mengembalikan satu DTO dari findSchedule dengan nama cleaner hasil join', async () => {
     await expect(repo.findSchedule(shiftA)).resolves.toEqual({
+      isDaily: false,
       id: String(shiftA),
       date: '2099-01-15',
       time: '08.00–10.00 WIB',
       staff: cleanerAName,
       status: 'Terjadwal',
     });
+  });
+
+  it('hides assigned shifts and prevents new shifts during training', async () => {
+    const name = 'QA Training ' + stamp;
+    const id = await insertCleaner(name);
+    const shift = await insertShift(id, '2099-01-20', '08:00:00', '09:00:00', 'Terjadwal');
+    const staffService = await import('../src/services/staff.service.js');
+    await db.update(cleaners).set({ skills: '["Old service"]' }).where(eq(cleaners.id, id));
+    await expect(repo.findSchedule(shift)).resolves.toMatchObject({ staff: name });
+    await expect(staffService.updateStaffById(id, { status: 'Masa Training' })).resolves.toMatchObject({ skills: [] });
+    await expect(repo.findSchedule(shift)).resolves.toBeNull();
+    expect((await repo.listSchedules()).some((item) => item.id === String(shift))).toBe(false);
+    await expect(scheduleService.insertSchedule({
+      staff: name, date: '2099-01-21', time: '08:00-09:00', status: 'Terjadwal',
+    })).rejects.toThrow('STAFF_NOT_FOUND');
+    const [stored] = await db.select({ skills: cleaners.skills }).from(cleaners).where(eq(cleaners.id, id));
+    expect(stored?.skills).toBe('[]');
+    expect(await repo.findShiftState(shift)).not.toBeNull();
   });
 
   it('mengembalikan null untuk jadwal yang tidak ditemukan', async () => {
@@ -202,6 +225,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
     shiftIds.push(shiftId);
 
     expect(created).toEqual({
+      isDaily: false,
       id: String(shiftId),
       date: '2099-02-10',
       time: '08.00–10.00 WIB',
@@ -308,6 +332,7 @@ suite('schedule repository QA (RUN_DB_TESTS=1)', () => {
       actor,
     );
     expect(updated).toEqual({
+      isDaily: false,
       id: String(shiftId),
       date: '2099-02-13',
       time: '09.00–11.00 WIB',

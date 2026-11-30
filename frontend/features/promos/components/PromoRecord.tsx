@@ -15,6 +15,7 @@ export function PromoRecord({
   promo,
   services,
   status,
+  expired,
   pending,
   busy,
   onEdit,
@@ -24,6 +25,7 @@ export function PromoRecord({
   promo: Promo;
   services: Service[];
   status: string;
+  expired: boolean;
   pending: boolean;
   busy: boolean;
   onEdit: () => void;
@@ -107,19 +109,21 @@ export function PromoRecord({
             <UiIcon name="edit" className="size-[14px]" />
             Ubah
           </button>
-          <button
-            type="button"
-            className="inline-flex min-h-32 items-center rounded-control border border-line bg-surface px-12 py-6 text-sm text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-tint disabled:opacity-50"
-            aria-label={
-              (promo.active ? 'Nonaktifkan' : 'Aktifkan') +
-              ' promo ' +
-              promo.code
-            }
-            onClick={onToggle}
-            disabled={pending}
-          >
-            {busy ? 'Memproses…' : promo.active ? 'Nonaktifkan' : 'Aktifkan'}
-          </button>
+          {!expired && (
+            <button
+              type="button"
+              className="inline-flex min-h-32 items-center rounded-control border border-line bg-surface px-12 py-6 text-sm text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-tint disabled:opacity-50"
+              aria-label={
+                (promo.active ? 'Nonaktifkan' : 'Aktifkan') +
+                ' promo ' +
+                promo.code
+              }
+              onClick={onToggle}
+              disabled={pending}
+            >
+              {busy ? 'Memproses…' : promo.active ? 'Nonaktifkan' : 'Aktifkan'}
+            </button>
+          )}
           <IconButton
             label={'Hapus promo ' + promo.code}
             className="size-28 rounded-sm text-danger hover:bg-danger-soft hover:text-danger"

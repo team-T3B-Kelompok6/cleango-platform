@@ -12,6 +12,7 @@ import {
   SubmitButton,
 } from '@/components/ui';
 import { assignmentIssue } from '@/lib/staff-schedules';
+import { skillIssue } from '@/lib/staff-availability';
 import { orderStatusLabel } from '@/lib/order-flow';
 import { StaffAvatar } from '@/components/ui/StaffAvatar';
 import { CancelButton } from './CancelButton';
@@ -221,7 +222,11 @@ export function OrderEditor({
                 <UiIcon name="down" />
               </summary>
               <div className="flex flex-col gap-8 px-12 pt-4 pb-12">
-                {crewOptions.map((name) => (
+                {crewOptions.map((name) => {
+                  const person =
+                    staff.find((p) => p.name === name) ?? ({} as Staff);
+                  const issue = skillIssue(person, order);
+                  return (
                   <label
                     key={name}
                     className="flex cursor-pointer items-center gap-10 rounded-control border border-line bg-surface p-8"
@@ -257,9 +262,15 @@ export function OrderEditor({
                         {staff.find((person) => person.name === name)?.status ??
                           'Penugasan tersimpan'}
                       </small>
+                      {issue && (
+                        <small className="block text-xs text-warning">
+                          {issue}
+                        </small>
+                      )}
                     </span>
                   </label>
-                ))}
+                  );
+                })}
                 {!crewOptions.length && (
                   <p className="text-xs text-ink-muted">
                     Belum ada petugas aktif yang dapat dipilih.

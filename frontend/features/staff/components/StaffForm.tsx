@@ -31,26 +31,18 @@ export function StaffForm({
   initial,
   action,
   skillOptions,
-  previousSkills,
   mentors,
   photoUrl,
 }: {
   initial?: RecordData;
   action: (state: FormState, form: FormData) => Promise<FormState>;
   skillOptions: string[];
-  previousSkills: string[];
   mentors: { id: string; name: string }[];
   photoUrl: string | null;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const close = useDialogClose();
   const form = useStaffForm({ initial });
-
-  const skillsHint = previousSkills.length
-    ? 'Pilih layanan yang dikuasai. Keahlian sebelumnya: ' +
-      previousSkills.join(', ') +
-      '.'
-    : 'Opsional, termasuk saat Masa Training. Pilih satu atau lebih layanan yang dikuasai, atau biarkan kosong.';
 
   return (
     <form
@@ -163,25 +155,27 @@ export function StaffForm({
 
         {form.training ? (
           <p className="rounded-control border border-line bg-surface-soft p-12 text-sm leading-[1.6] text-ink-muted">
-            Keahlian tidak dipilih selama masa training. Keahlian muncul kembali
-            saat status diubah menjadi Tersedia atau Bertugas.
+            Saat status Masa Training disimpan, keahlian dikosongkan.
+            <br />
+            Pilih kembali keahlian setelah petugas siap bertugas.
           </p>
         ) : (
           <StaffSkills
             options={skillOptions}
             selected={form.values.skills}
             disabled={pending}
-            hint={skillsHint}
+            hint="Pilih layanan yang dikuasai. Pilihan ini boleh dikosongkan."
             error={state.errors?.skills}
             onToggle={form.toggleSkill}
           />
         )}
 
-        {state.message && (
-          <p className={noticeClass} role="alert">
-            {state.message}
-          </p>
-        )}
+        {state.message &&
+          !Object.values(state.errors ?? {}).includes(state.message) && (
+            <p className={noticeClass} role="alert">
+              {state.message}
+            </p>
+          )}
         {Object.entries(state.errors ?? {})
           .filter(
             ([name]) =>

@@ -54,6 +54,10 @@ vi.mock('../src/config/database.js', async () => {
   return { database, db: database, closeDatabase: async () => undefined };
 });
 
+vi.mock('../src/services/catalog-service.service.js', () => ({
+  findServices: async () => ['AC Repair', 'Carpentry', 'Valid', 'Also Valid'].map((name) => ({ name })),
+}));
+
 import {
   findStaff,
   insertStaff,
@@ -137,7 +141,7 @@ describe('staff model: row mapping', () => {
 
   it('parses a stored JSON skills array', async () => {
     harness.state.rows = [
-      staffRow({ 8: JSON.stringify(['AC Repair', 'Carpentry']) }),
+      staffRow({ 8: JSON.stringify(['AC Repair', 'Archived', 'Carpentry']) }),
     ];
     const found = await findStaff(1);
     expect(found?.skills).toEqual(['AC Repair', 'Carpentry']);

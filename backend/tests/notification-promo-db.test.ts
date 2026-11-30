@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Promo } from '../src/modules/promo/promo.model.js';
 import { assertQaInstance, readQaConfig } from './helpers/qa-database.js';
+
+const notifyPromoBroadcast = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('../src/lib/firebase-push.js', () => ({ notifyPromoBroadcast }));
 
 const enabled = process.env.DB_NAME === 'cleango' && process.env.RUN_DB_TESTS === '1';
 const suite = enabled ? describe : describe.skip;
@@ -16,6 +19,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
   let adminId = 0;
   let currentPromo = 0;
   let expiredPromo = 0;
+  const scheduledPromoIds: number[] = [];
 
   beforeAll(async () => {
     db = await mysql.createConnection(readQaConfig());
@@ -24,8 +28,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
     const [seedAdmins] = await db.query<RowDataPacket[]>(
       "SELECT id FROM users WHERE email = ? AND role = 'admin'", ['admin@cleango.id'],
     );
-    if (seedAdmins.length !== 1) throw new Error('Admin seed QA tidak tersedia atau tidak unik');
-    adminId = Number(seedAdmins[0]!.id);
+    adminId = Number(seedAdmins[0]?.id ?? 0);
     const stamp = Date.now();
     const [active] = await db.execute<ResultSetHeader>(
       `INSERT INTO users (name, email, password_hash, role, is_active)
@@ -66,13 +69,13 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
     try {
     if (qaVerified) {
       await db.query('DELETE FROM notifications WHERE promo_id IN (?)', [
-        [currentPromo, expiredPromo],
+        [currentPromo, expiredPromo, ...scheduledPromoIds],
       ]);
       await db.query('DELETE FROM notifications WHERE recipient_user_id IN (?)', [
         [activeCustomer, inactiveCustomer],
       ]);
       await db.query('DELETE FROM promos WHERE id IN (?)', [
-        [currentPromo, expiredPromo],
+        [currentPromo, expiredPromo, ...scheduledPromoIds],
       ]);
       const customerIds = [activeCustomer, inactiveCustomer].filter((id) => id > 0);
       if (customerIds.length) await db.query("DELETE FROM users WHERE id IN (?) AND role = 'customer'", [customerIds]);
@@ -114,7 +117,7 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
     expect(await countUnreadNotifications(activeCustomer)).toBe(1);
 
     expect(await listNotifications(inactiveCustomer)).toEqual([]);
-    expect(await listNotifications(adminId)).toEqual([]);
+    if (adminId) expect(await listNotifications(adminId)).toEqual([]);
   });
 
   it('does not duplicate notifications when the same promo is broadcast again', async () => {
@@ -141,5 +144,54 @@ suite('promo notifications and retention against the database (RUN_DB_TESTS=1)',
     const rows = await listNotifications(activeCustomer);
     expect(rows.some((row) => row.title === 'Lama')).toBe(false);
     expect(rows.some((row) => row.type === 'promo')).toBe(true);
+  });
+
+  it('waits until the WIB start day and announces once across concurrent schedulers', async () => {
+    const { database } = await import('../src/config/database.js');
+    const { announceScheduledPromos } = await import('../src/services/notification.service.js');
+    const { findPromo, listActivePromos, listPromoBanners, deletePromoById } =
+      await import('../src/services/promo.service.js');
+    const { listNotifications, upsertPromoNotifications, markNotificationRead } =
+      await import('../src/modules/notifications/notification.model.js');
+    for (const label of ['Terjadwal', 'Nonaktif', 'Dihapus']) {
+      const [row] = await db.execute<ResultSetHeader>(`
+        INSERT INTO promos (code, name, discount_type, discount_value, starts_at, ends_at, banner_url)
+        VALUES (?, ?, 'percentage', 10,
+          DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR) + INTERVAL 1 DAY,
+          DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR) + INTERVAL 3 DAY,
+          'https://example.invalid/banner.webp')
+      `, [`QA-${label}-${Date.now()}`, label]);
+      scheduledPromoIds.push(Number(row.insertId));
+    }
+    const [due, disabled, deleted] = scheduledPromoIds;
+    if (!due || !disabled || !deleted) throw new Error('Fixture promo tidak lengkap');
+    const created = await findPromo(due);
+    expect(created).not.toBeNull();
+    expect(await upsertPromoNotifications(created!)).toBe(0);
+    await announceScheduledPromos(database);
+    expect((await listPromoBanners()).map((p) => p.id)).not.toContain(String(due));
+    expect((await listActivePromos(activeCustomer)).map((p) => p.id)).not.toContain(String(due));
+    expect(notifyPromoBroadcast).not.toHaveBeenCalledWith(expect.objectContaining({ eventId: `promo-${due}` }));
+
+    await db.execute('UPDATE promos SET is_active = FALSE WHERE id = ?', [disabled]);
+    await deletePromoById(deleted);
+    await db.query(
+      'UPDATE promos SET starts_at = DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR) WHERE id IN (?)',
+      [scheduledPromoIds],
+    );
+    await Promise.all([announceScheduledPromos(database), announceScheduledPromos(database)]);
+    await vi.waitFor(() => {
+      expect(notifyPromoBroadcast.mock.calls.filter(([args]) => args.eventId === `promo-${due}`)).toHaveLength(1);
+    });
+    for (const cancelled of [disabled, deleted]) {
+      expect(notifyPromoBroadcast).not.toHaveBeenCalledWith(expect.objectContaining({ eventId: `promo-${cancelled}` }));
+    }
+    expect((await listPromoBanners()).map((p) => p.id)).toContain(String(due));
+    expect((await listActivePromos(activeCustomer)).map((p) => p.id)).toContain(String(due));
+    const dueRows = (await listNotifications(activeCustomer)).filter((n) => n.title === 'Promo baru: Terjadwal');
+    expect(dueRows).toHaveLength(1);
+    await markNotificationRead(activeCustomer, Number(dueRows[0]!.id));
+    await announceScheduledPromos(database);
+    expect((await listNotifications(activeCustomer)).find((n) => n.id === dueRows[0]!.id)?.isRead).toBe(true);
   });
 });

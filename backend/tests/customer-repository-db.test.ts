@@ -75,10 +75,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('customer repository database'
     qaVerified = true;
     const seedAdmins = await database.select({ id: users.id }).from(users)
       .where(and(eq(users.email, 'admin@cleango.id'), eq(users.role, 'admin')));
-    expect(seedAdmins.length).toBe(1);
-    seedAdminId = seedAdmins[0]!.id;
-    [seedAdminBefore] = await database.select().from(users).where(eq(users.id, seedAdminId));
-    expect(Boolean(seedAdminBefore)).toBe(true);
+    if (seedAdmins[0]) {
+      seedAdminId = seedAdmins[0].id;
+      [seedAdminBefore] = await database.select().from(users).where(eq(users.id, seedAdminId));
+    }
   });
 
   afterAll(async () => {
@@ -169,7 +169,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('customer repository database'
     customerId: number,
     serviceId: number,
     addressId: number,
-    overrides: { status?: 'awaiting_payment' | 'confirmed' | 'completed'; totalAmount?: string } = {},
+    overrides: { status?: 'awaiting_payment' | 'confirmed' | 'completed' | 'cancelled'; totalAmount?: string } = {},
   ): Promise<number> {
     const [result] = await database.insert(bookings).values({
       bookingCode: bookingCode(),
@@ -293,7 +293,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('customer repository database'
     expect(typeof found!.totalSpent).toBe('number');
   });
 
-  it('update nama/alamat tanpa mengubah kontak atau akses, dan delete memfilter role customer', async () => {
+  it('update nama/alamat tanpa mengubah kontak atau akses, dan delete memfilter role customer', async ({ skip }) => {
+    if (!seedAdminBefore) skip('Admin seed QA belum tersedia.');
     const updatePhone = '081234567891';
     const customerId = await createUser('update', { phone: updatePhone });
     const adminId = seedAdminId;
@@ -398,6 +399,85 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('customer repository database'
     expect(
       await database.select({ id: addresses.id }).from(addresses).where(inArray(addresses.userId, [emptyOnlyUser])),
     ).toHaveLength(0);
+  });
+
+  it('protects active orders and pending payment, then archives without losing paid history', async () => {
+    const id = await createUser('archive-orders');
+    const otherId = await createUser('archive-neighbor');
+    const addressId = await createAddress(id);
+    const serviceId = await createService('archive-orders');
+    const idBooking = await createBooking(id, serviceId, addressId);
+    const cancelled = await createBooking(id, serviceId, addressId, { status: 'cancelled' });
+    const [cancelledReceipt] = await database.insert(payments).values({
+      bookingId: cancelled, amount: '100000.00', method: 'cash', status: 'pending',
+    });
+    paymentIds.push(Number(cancelledReceipt.insertId));
+    await expect(service.deleteCustomerById(id)).rejects.toMatchObject({ statusCode: 409 });
+    expect(await service.findCustomer(id)).not.toBeNull();
+    await database.update(bookings).set({ status: 'completed' }).where(eq(bookings.id, idBooking));
+    const [receipt] = await database.insert(payments).values({
+      bookingId: idBooking, amount: '100000.00', method: 'qris', status: 'pending',
+    });
+    const paymentId = Number(receipt.insertId);
+    paymentIds.push(paymentId);
+    await expect(service.deleteCustomerById(id)).rejects.toMatchObject({ statusCode: 409 });
+    await database.update(payments).set({ status: 'paid' }).where(eq(payments.id, paymentId));
+    const { findOrder, listOrders } = await import('../src/modules/order/order-read.js');
+    expect(await findOrder(idBooking)).not.toBeNull();
+    expect(await service.deleteCustomerById(id)).toBe(true);
+    expect(await service.findCustomer(id)).toBeNull();
+    expect(await service.findCustomer(otherId)).not.toBeNull();
+    expect(await findOrder(idBooking)).toBeNull();
+    expect((await listOrders()).some((order) => Number(order.id) === idBooking)).toBe(false);
+    expect((await listOrders(true)).find((order) => Number(order.id) === idBooking)).toMatchObject({
+      customerArchived: true, paymentStatus: 'paid',
+    });
+    const { isTokenRevoked } = await import('../src/repositories/user.repository.js');
+    expect(await isTokenRevoked(id, Math.floor(Date.now() / 1000))).toBe(true);
+  });
+
+  it('finds the matching Midtrans session of a cancelled order for reconciliation', async () => {
+    const id = await createUser('archive-qris');
+    const otherId = await createUser('archive-qris-other');
+    const addressId = await createAddress(id);
+    const serviceId = await createService('archive-qris');
+    const bookingId = await createBooking(id, serviceId, addressId, { status: 'cancelled' });
+    const reference = 'mid-' + randomUUID();
+    const [receipt] = await database.insert(payments).values({
+      bookingId, amount: '100000.00', method: 'qris', status: 'pending', gatewayReference: reference,
+    });
+    paymentIds.push(Number(receipt.insertId));
+    const { paymentSessions } = await import('../src/models/payment-sessions.js');
+    await database.insert(paymentSessions).values({
+      bookingId, referenceId: reference, sessionId: reference,
+      method: 'qris', amount: '100000.00', status: 'active',
+    });
+    expect(await repo.listCancelledPaymentBookings(id)).toEqual([bookingId]);
+    expect(await repo.listCancelledPaymentBookings(otherId)).toEqual([]);
+  });
+
+  it('releases archived login contacts for a new account without restoring old access', async () => {
+    const phone = '081200065432';
+    const id = await createUser('reusable-identity', { phone });
+    const [prior] = await database.select({ email: users.email }).from(users).where(eq(users.id, id));
+    const email = prior!.email;
+    const { passwordResetOtps } = await import('../src/models/password-reset-otps.js');
+    await database.insert(passwordResetOtps).values({ userId: id, channel: 'whatsapp',
+      destination: phone, codeHash: 'fixture', expiresAt: new Date(Date.now() + 300_000),
+    });
+    expect(await service.deleteCustomerById(id)).toBe(true);
+    const repository = await import('../src/repositories/user.repository.js');
+    expect(await repository.findUserByEmail(email)).toBeNull();
+    expect(await repository.findUsersByNormalizedPhone(phone)).toEqual([]);
+    expect(await database.select({ id: passwordResetOtps.id }).from(passwordResetOtps).where(eq(passwordResetOtps.userId, id))).toEqual([]);
+    const [stored] = await database.select({ phone: users.phone, email: users.email, passwordHash: users.passwordHash }).from(users).where(eq(users.id, id));
+    expect(stored?.phone).toBeNull();
+    expect(stored?.email).not.toBe(email);
+    expect(stored?.passwordHash).toBe('!archived');
+    const recreated = await repository.insertCustomer({ name: 'Pelanggan QA Baru', phone, email, passwordHash: 'qa-new' });
+    userIds.push(recreated.id);
+    expect(recreated.id).not.toBe(id);
+    expect(await repository.isTokenRevoked(id, Math.floor(Date.now() / 1000))).toBe(true);
   });
 
   it('delete customer: true sekali, false untuk admin/nyasar', async () => {

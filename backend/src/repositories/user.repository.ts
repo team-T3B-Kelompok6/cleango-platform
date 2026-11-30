@@ -1,4 +1,4 @@
-import { eq, sql, type SQLWrapper } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQLWrapper } from 'drizzle-orm';
 import { database } from '../config/database.js';
 import { users } from '../models/users.js';
 import type {
@@ -22,6 +22,7 @@ const userColumns = {
   role: users.role,
   authProvider: users.authProvider,
   isActive: users.isActive,
+  archivedAt: users.archivedAt,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 } as const;
@@ -36,7 +37,7 @@ export async function findUserByEmail(email: string): Promise<User | null> {
   const rows = await database
     .select(userColumns)
     .from(users)
-    .where(eq(users.email, email))
+    .where(and(eq(users.email, email), isNull(users.archivedAt)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -45,7 +46,7 @@ export async function findUserByPhone(phone: string): Promise<User | null> {
   const rows = await database
     .select(userColumns)
     .from(users)
-    .where(eq(users.phone, phone))
+    .where(and(eq(users.phone, phone), isNull(users.archivedAt)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -72,14 +73,14 @@ export async function findUsersByNormalizedPhone(
   return database
     .select({ id: users.id, phone: users.phone })
     .from(users)
-    .where(eq(normalizedPhoneExpression(users.phone), normalizedPhoneExpression(phone)));
+    .where(and(isNull(users.archivedAt), eq(normalizedPhoneExpression(users.phone), normalizedPhoneExpression(phone))));
 }
 
 export async function findUserById(id: number): Promise<User | null> {
   const rows = await database
     .select(userColumns)
     .from(users)
-    .where(eq(users.id, id))
+    .where(and(eq(users.id, id), isNull(users.archivedAt)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -125,7 +126,7 @@ export async function updateUserProfile(
       birthDate: sql`IF(${input.birthDate !== undefined}, ${input.birthDate ?? null}, ${users.birthDate})`,
       avatarUrl: sql`IF(${input.avatarUrl !== undefined}, ${input.avatarUrl ?? ''}, ${users.avatarUrl})`,
     })
-    .where(eq(users.id, id));
+    .where(and(eq(users.id, id), isNull(users.archivedAt)));
   if (result.affectedRows === 0) throw new Error('User tidak ditemukan');
   return readBack(id, 'User gagal dibaca setelah diperbarui');
 }
@@ -138,7 +139,7 @@ export async function updateUserPassword(
   await database
     .update(users)
     .set({ passwordHash, passwordChangedAt: sql`NOW()` })
-    .where(eq(users.id, id));
+    .where(and(eq(users.id, id), isNull(users.archivedAt)));
 }
 
 /**
@@ -151,7 +152,7 @@ export async function isTokenRevoked(
 ): Promise<boolean> {
   const rows = await database
     .select({
-      revoked: sql<boolean>`(${users.passwordChangedAt} IS NOT NULL
+      revoked: sql<boolean>`${users.archivedAt} IS NOT NULL OR (${users.passwordChangedAt} IS NOT NULL
         AND ${issuedAtSeconds} < UNIX_TIMESTAMP(${users.passwordChangedAt}))`,
     })
     .from(users)

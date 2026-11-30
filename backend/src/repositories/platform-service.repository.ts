@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { removeCatalogService } from './catalog-service.repository.js';
 import type { database } from '../config/database.js';
 import { serviceCategories } from '../models/service-categories.js';
 import { serviceInclusions } from '../models/service-inclusions.js';
@@ -137,6 +138,7 @@ export function createPlatformServiceRepository(executor: PlatformServiceExecuto
         )
         .where(
           and(
+            isNull(services.archivedAt),
             search,
             filters.category
               ? eq(serviceCategories.name, filters.category)
@@ -157,7 +159,7 @@ export function createPlatformServiceRepository(executor: PlatformServiceExecuto
           serviceCategories,
           eq(serviceCategories.id, services.categoryId),
         )
-        .where(eq(services.id, id))
+        .where(and(eq(services.id, id), isNull(services.archivedAt)))
         .limit(1);
       return (await attachFeatures(executor, rows))[0] ?? null;
     },
@@ -166,8 +168,9 @@ export function createPlatformServiceRepository(executor: PlatformServiceExecuto
       const rows = await executor
         .select({ id: services.id })
         .from(services)
-        .where(eq(services.id, id))
-        .limit(1);
+        .where(and(eq(services.id, id), isNull(services.archivedAt)))
+        .limit(1)
+        .for('update');
       return rows.length > 0;
     },
 
@@ -222,7 +225,8 @@ export function createPlatformServiceRepository(executor: PlatformServiceExecuto
       if (record.imageUrl !== undefined) set.imageUrl = record.imageUrl;
 
       if (Object.keys(set).length > 0) {
-        await executor.update(services).set(set).where(eq(services.id, id));
+        await executor.update(services).set(set)
+          .where(and(eq(services.id, id), isNull(services.archivedAt)));
       }
       if (record.features !== undefined) {
         await replaceFeatures(executor, id, record.features);
@@ -230,10 +234,7 @@ export function createPlatformServiceRepository(executor: PlatformServiceExecuto
     },
 
     async deleteService(id: number): Promise<boolean> {
-      const [result] = await executor
-        .delete(services)
-        .where(eq(services.id, id));
-      return result.affectedRows > 0;
+      return removeCatalogService(executor, id);
     },
   };
 }

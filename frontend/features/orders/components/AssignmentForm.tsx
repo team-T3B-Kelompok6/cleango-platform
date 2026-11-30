@@ -1,7 +1,8 @@
 'use client';
 import { useActionState } from 'react';
 import Link from 'next/link';
-import type { FormState } from '@/types';
+import type { FormState, Order } from '@/types';
+import { skillIssue } from '@/lib/staff-availability';
 import {
   Button,
   DialogBody,
@@ -24,6 +25,7 @@ export function AssignmentForm({
   service,
   date,
   time,
+  order,
   candidates,
   recommended,
   selected,
@@ -34,6 +36,7 @@ export function AssignmentForm({
   service: string;
   date: string;
   time: string;
+  order: Order;
   candidates: AssignmentCandidate[];
   recommended: string[];
   selected: string[];
@@ -55,7 +58,7 @@ export function AssignmentForm({
             {service} · {date} · {time}
           </p>
           <p className="mt-4 text-ink-muted">
-            Pilihan petugas mengikuti tanggal dan jam shift di Kelola Jadwal.
+            Petugas bisa ditugaskan sampai slot terakhir shift, termasuk tepat pada jam akhir.
           </p>
           {!candidates.length && (
             <p className="mt-8 text-warning" role="status">
@@ -88,9 +91,7 @@ export function AssignmentForm({
                   disabled={pending}
                   aria-label={person.name}
                 />
-                {person.photo !== null && (
-                  <StaffAvatar name={person.name} src={person.photo} />
-                )}
+                <StaffAvatar name={person.name} src={person.photo} />
                 <span className="flex min-w-0 flex-1 flex-col gap-5">
                   <span className="flex flex-wrap items-center gap-8">
                     {person.name}
@@ -104,6 +105,11 @@ export function AssignmentForm({
                     {person.skills.length
                       ? 'Keahlian: ' + person.skills.join(' · ')
                       : 'Keahlian belum ditambahkan'}
+                      {skillIssue(person, order) && (
+                        <small className="block text-xs text-warning ms-2">
+                          {skillIssue(person, order)}
+                        </small>
+                      )}
                   </small>
                 </span>
               </label>

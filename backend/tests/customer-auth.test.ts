@@ -104,6 +104,34 @@ describe('customer authentication contract', () => {
     expect(response.body.data.token).toBeDefined();
   });
 
+  it('treats an archived number as unregistered and does not send an OTP', async () => {
+    userRepository.findUsersByNormalizedPhone.mockResolvedValue([{ id: 10 }]);
+    userRepository.findUserById.mockResolvedValue({
+      id: 10, role: 'customer', isActive: false, archivedAt: new Date(),
+      phone: '081234567890',
+    });
+    const response = await request(app).post('/api/customer/auth/forgot-password').send({
+      identifier: '081234567890', channel: 'whatsapp',
+    });
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Nomor telepon tidak terdaftar');
+    expect(sendOtpMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects login for an archived customer with the correct password', async () => {
+    userRepository.findUserByEmail.mockResolvedValue({
+      id: 10,
+      role: 'customer',
+      passwordHash: customerPasswordHash,
+      archivedAt: new Date(),
+    });
+    const response = await request(app).post('/api/customer/auth/login').send({
+      identifier: 'archived@example.test',
+      password: '321321',
+    });
+    expect(response.status).toBe(401);
+  });
+
   it('allows customer login by email', async () => {
     userRepository.findUserByEmail.mockResolvedValue({
       id: 10,

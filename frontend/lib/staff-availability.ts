@@ -45,7 +45,19 @@ export function staffOperationalStatus(person: Staff, orders: Order[]) {
   return 'Siaga & Tersedia';
 }
 
-export function recommendedSkills(person: Staff, order: Order): string[] {
+/** Peringatan jika petugas tidak memiliki keahlian yang cocok dengan paket pesanan. Kosong jika cocok atau tidak ada data keahlian. */
+export function skillIssue(
+  person: Pick<Staff, 'name' | 'skills'>,
+  order: Order,
+): string {
+  if (recommendedSkills(person, order).length > 0) return '';
+  return `${person.name} tidak memiliki keahlian '${order.service}'.`;
+}
+
+export function recommendedSkills(
+  person: Pick<Staff, 'skills'>,
+  order: Order,
+): string[] {
   const normalize = (value: string) =>
     value
       .toLowerCase()

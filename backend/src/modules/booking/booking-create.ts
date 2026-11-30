@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/AppError.js';
 import type { BookingSlot } from './booking-availability.js';
 import { pool } from '../../lib/db.js';
 import { bindExistingDatabase } from '../../db/bind-existing.js';
@@ -28,7 +29,7 @@ export interface CreateBookingInput {
 
 export class BookingConflictError extends Error {
   constructor(
-    public readonly reason: 'SLOT_FULL' | 'DUPLICATE' | 'BUSY' | 'PROMO_LIMIT',
+    public readonly reason: 'SLOT_FULL' | 'DUPLICATE' | 'BUSY' | 'PROMO_LIMIT' | 'PROMO_UNAVAILABLE',
   ) {
     super(reason);
   }
@@ -50,6 +51,11 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 
     await connection.beginTransaction();
 
+    const [customer] = await connection.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE id = ? AND role = 'customer' AND archived_at IS NULL FOR UPDATE",
+      [input.customerId],
+    );
+    if (!customer.length) throw new AppError(404, 'Pelanggan tidak ditemukan.');
     await expireExpiredAwaitingBookings(connection);
 
     const [existing] = await connection.execute<RowDataPacket[]>(
@@ -77,7 +83,7 @@ export async function createBooking(input: CreateBookingInput): Promise<{
     }
 
     const [serviceRows] = await connection.execute<RowDataPacket[]>(
-      'SELECT price, duration_minutes FROM services WHERE id = ? AND is_active = TRUE LIMIT 1',
+      'SELECT price, duration_minutes FROM services WHERE id = ? AND is_active = TRUE LIMIT 1 FOR SHARE',
       [input.serviceId],
     );
     const serviceRow = serviceRows[0];
@@ -95,6 +101,16 @@ export async function createBooking(input: CreateBookingInput): Promise<{
     );
 
     if (input.promo) {
+      const [availablePromos] = await connection.execute<RowDataPacket[]>(
+        `SELECT id FROM promos
+         WHERE id = ? AND is_active = TRUE AND archived_at IS NULL
+           AND starts_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR) + INTERVAL 1 DAY
+           AND ends_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)
+         FOR UPDATE`,
+        [input.promo.id],
+      );
+      if (!availablePromos.length)
+        throw new BookingConflictError('PROMO_UNAVAILABLE');
       const [usageRows] = await connection.execute<RowDataPacket[]>(
         `SELECT COUNT(*) AS total FROM promo_usages
          WHERE promo_id = ? AND user_id = ? AND status IN ('reserved', 'redeemed')`,
@@ -107,7 +123,7 @@ export async function createBooking(input: CreateBookingInput): Promise<{
     }
 
     const [addressRows] = await connection.execute<RowDataPacket[]>(
-      'SELECT id FROM addresses WHERE id = ? AND user_id = ? LIMIT 1',
+      'SELECT id FROM addresses WHERE id = ? AND user_id = ? AND archived_at IS NULL LIMIT 1 FOR UPDATE',
       [input.addressId, input.customerId],
     );
     if (!addressRows[0]) {

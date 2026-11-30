@@ -67,6 +67,10 @@ try {
     await connection.query(definition);
   await ensureColumn('password_reset_otps', 'provider_verification_sid', '`provider_verification_sid` VARCHAR(34) NULL');
   await ensureColumn('password_reset_otps', 'retry_at', '`retry_at` DATETIME(3) NULL');
+  await ensureColumn('promos', 'archived_at', '`archived_at` DATETIME NULL AFTER `deactivated_at`');
+  await ensureColumn('promos', 'notified_at', '`notified_at` DATETIME NULL AFTER `archived_at`');
+  await ensureColumn('users', 'archived_at', '`archived_at` DATETIME NULL AFTER `password_changed_at`');
+  await ensureColumn('services', 'archived_at', '`archived_at` DATETIME NULL AFTER `is_active`');
 
   const [assignmentActor] = await connection.query(
     `SELECT IS_NULLABLE AS nullable FROM information_schema.columns

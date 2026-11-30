@@ -5,13 +5,19 @@ import {
   desc,
   eq,
   isNull,
+  like,
   ne,
+  notInArray,
+  inArray,
   or,
   sql,
 } from 'drizzle-orm';
 import type { database } from '../config/database.js';
 import { addresses } from '../models/addresses.js';
 import { bookings } from '../models/bookings.js';
+import { paymentSessions } from '../models/payment-sessions.js';
+import { customerPushDevices } from '../models/customer-push-devices.js';
+import { passwordResetOtps } from '../models/password-reset-otps.js';
 import { payments } from '../models/payments.js';
 import { users } from '../models/users.js';
 import type { AddressInput } from '../types/address.js';
@@ -20,6 +26,8 @@ import type { CustomerRecord } from '../types/customer.js';
 // Hanya operasi query Drizzle; database dan TX punya bentuk yang sama.
 type CustomerDb = typeof database;
 export type CustomerExecutor = Pick<CustomerDb, 'select' | 'insert' | 'update' | 'delete'>;
+
+const visibleCustomer = and(eq(users.role, 'customer'), isNull(users.archivedAt));
 
 const CUSTOMER_COLUMNS = {
   id: users.id,
@@ -78,7 +86,7 @@ function customerRows(executor: CustomerExecutor) {
       totalSpent: sql<number>`COALESCE(${stats.totalSpent}, 0)`,
     })
     .from(users)
-    .leftJoin(addresses, and(eq(addresses.userId, users.id), eq(addresses.isPrimary, true)))
+    .leftJoin(addresses, and(eq(addresses.userId, users.id), eq(addresses.isPrimary, true), isNull(addresses.archivedAt)))
     .leftJoin(stats, eq(stats.customerId, users.id));
 }
 
@@ -94,14 +102,14 @@ export function createCustomerRepository(executor: CustomerExecutor) {
   return {
     async listCustomers(): Promise<CustomerRecord[]> {
       const rows = await customerRows(executor)
-        .where(eq(users.role, 'customer'))
+        .where(visibleCustomer)
         .orderBy(desc(users.createdAt), desc(users.id));
       return (rows as CustomerRow[]).map(toRecord);
     },
 
     async findCustomer(id: number): Promise<CustomerRecord | null> {
       const rows = await customerRows(executor)
-        .where(and(eq(users.role, 'customer'), eq(users.id, id)))
+        .where(and(visibleCustomer, eq(users.id, id)))
         .limit(1);
       const row = (rows as CustomerRow[])[0];
       return row ? toRecord(row) : null;
@@ -127,14 +135,71 @@ export function createCustomerRepository(executor: CustomerExecutor) {
       await executor
         .update(users)
         .set(fields)
-        .where(and(eq(users.id, id), eq(users.role, 'customer')));
+        .where(and(eq(users.id, id), visibleCustomer));
     },
 
-    async deleteCustomer(id: number): Promise<boolean> {
-      const [result] = await executor
-        .delete(users)
-        .where(and(eq(users.id, id), eq(users.role, 'customer')));
-      return (result?.affectedRows ?? 0) > 0;
+    async lockCustomer(id: number): Promise<boolean> {
+      const [row] = await executor.select({ id: users.id }).from(users)
+        .where(and(eq(users.id, id), visibleCustomer)).limit(1).for('update');
+      return Boolean(row);
+    },
+
+    async hasUnfinishedOrders(id: number): Promise<boolean> {
+      const [row] = await executor.select({ id: bookings.id }).from(bookings)
+        .leftJoin(payments, eq(payments.bookingId, bookings.id))
+        .leftJoin(paymentSessions, eq(paymentSessions.bookingId, bookings.id))
+        .where(and(eq(bookings.customerId, id), or(
+          notInArray(bookings.status, ['completed', 'cancelled']),
+          and(
+            eq(payments.status, 'pending'),
+            or(ne(payments.method, 'cash'), ne(bookings.status, 'cancelled')),
+          ),
+          inArray(paymentSessions.status, ['creating', 'active', 'unknown']),
+        )))
+        .limit(1).for('update');
+      return Boolean(row);
+    },
+
+    async listCancelledPaymentBookings(id: number): Promise<number[]> {
+      const rows = await executor.select({ id: bookings.id }).from(bookings)
+        .innerJoin(payments, eq(payments.bookingId, bookings.id))
+        .innerJoin(paymentSessions, and(
+          eq(paymentSessions.bookingId, bookings.id),
+          eq(paymentSessions.referenceId, payments.gatewayReference),
+        ))
+        .where(and(
+          eq(bookings.customerId, id),
+          eq(bookings.status, 'cancelled'),
+          ne(payments.method, 'cash'),
+          inArray(payments.status, ['pending', 'failed', 'expired']),
+          inArray(paymentSessions.status, ['creating', 'active', 'unknown']),
+          like(paymentSessions.referenceId, 'mid-%'),
+        ))
+        .orderBy(asc(bookings.id));
+      return rows.map((row) => row.id);
+    },
+
+    async archiveCustomer(id: number): Promise<void> {
+      await executor.update(users)
+        .set({ archivedAt: sql`UTC_TIMESTAMP()`, isActive: false })
+        .where(and(eq(users.id, id), visibleCustomer));
+    },
+
+    async releaseArchivedLogin(id: number): Promise<void> {
+      // Call inside a transaction. Keep the user ID for historical booking references.
+      const [archived] = await executor.select({ id: users.id }).from(users)
+        .where(and(eq(users.id, id), eq(users.role, 'customer'), sql`${users.archivedAt} IS NOT NULL`))
+        .limit(1).for('update');
+      if (!archived) return;
+
+      await executor.update(users).set({
+        email: sql`CONCAT('deleted-', ${users.id}, '-', UUID(), '@cleango.invalid')`,
+        phone: null,
+        passwordHash: '!archived',
+        authProvider: 'local',
+      }).where(and(eq(users.id, id), ne(users.passwordHash, '!archived')));
+      await executor.delete(passwordResetOtps).where(eq(passwordResetOtps.userId, id));
+      await executor.delete(customerPushDevices).where(eq(customerPushDevices.userId, id));
     },
 
     // Alamat utama untuk dashboard admin: is_primary dulu, lalu id terlama.
@@ -142,7 +207,7 @@ export function createCustomerRepository(executor: CustomerExecutor) {
       const rows = await executor
         .select({ id: addresses.id })
         .from(addresses)
-        .where(eq(addresses.userId, customerId))
+        .where(and(eq(addresses.userId, customerId), isNull(addresses.archivedAt)))
         .orderBy(desc(addresses.isPrimary), asc(addresses.id))
         .limit(1);
       const row = rows[0];

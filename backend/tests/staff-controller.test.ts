@@ -145,6 +145,20 @@ describe('staff controller: GET /api/staff/:id', () => {
 });
 
 describe('staff controller: POST /api/staff (create)', () => {
+  it('returns a field error when the WhatsApp number already belongs to another staff member', async () => {
+    const databaseError = Object.assign(new Error("Duplicate entry '0810000000' for key 'cleaners.uq_cleaners_phone'"), {
+      code: 'ER_DUP_ENTRY',
+    });
+    staffModel.insertStaff.mockRejectedValueOnce(new Error('Insert failed', { cause: databaseError }));
+    const response = await post(baseBody);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STAFF_PHONE_TAKEN',
+      errors: { phone: 'Nomor WhatsApp sudah digunakan oleh petugas lain.' },
+    });
+    expect(JSON.stringify(response.body)).not.toContain('0810000000');
+  });
+
   it('creates a staff member from a minimal valid body when skills are omitted', async () => {
     staffModel.insertStaff.mockResolvedValue({ id: '1', ...baseBody });
     const res = await post(baseBody);
@@ -186,14 +200,14 @@ describe('staff controller: POST /api/staff (create)', () => {
     expect(staffModel.insertStaff.mock.calls[0]![0].skills).toEqual([]);
   });
 
-  it('passes through valid skills after verifying them against active services', async () => {
+  it('passes through valid skills after verifying them against catalog services', async () => {
     staffModel.insertStaff.mockResolvedValue({ id: '1', ...baseBody });
     const res = await post({ ...baseBody, skills: ['AC Repair', 'Carpentry'] });
     expect(res.status).toBe(201);
     expect(serviceModel.findServices).toHaveBeenCalledWith({
       search: null,
       categoryId: null,
-      activeOnly: true,
+      activeOnly: false,
     });
     expect(staffModel.insertStaff.mock.calls[0]![0].skills).toEqual([
       'AC Repair',
@@ -228,7 +242,7 @@ describe('staff controller: POST /api/staff (create)', () => {
     expect(res.body.errors.skills).toBeDefined();
   });
 
-  it('rejects a skill that is not an active service name', async () => {
+  it('rejects a skill that is missing from the catalog', async () => {
     const res = await post({ ...baseBody, skills: ['Ghost Service'] });
     expect(res.status).toBe(400);
     expect(res.body.errors.skills).toBeDefined();
@@ -341,14 +355,23 @@ describe('staff controller: POST /api/staff photoUrl handling', () => {
 });
 
 describe('staff controller: PATCH /api/staff/:id', () => {
-  it('patches skills by re-validating them against active services', async () => {
+  it('clears skills when a staff member moves to training', async () => {
+    staffModel.updateStaffById.mockResolvedValue({ id: '1', name: 'Sari' });
+    const res = await patch(1, { status: 'Masa Training', skills: ['Carpentry'] });
+    expect(res.status).toBe(200);
+    expect(staffModel.updateStaffById).toHaveBeenCalledWith(1, {
+      status: 'Masa Training', skills: [],
+    });
+  });
+
+  it('patches skills by re-validating them against catalog services', async () => {
     staffModel.updateStaffById.mockResolvedValue({ id: '1', name: 'Sari' });
     const res = await patch(1, { skills: ['Carpentry'] });
     expect(res.status).toBe(200);
     expect(serviceModel.findServices).toHaveBeenCalledWith({
       search: null,
       categoryId: null,
-      activeOnly: true,
+      activeOnly: false,
     });
     expect(staffModel.updateStaffById).toHaveBeenCalledWith(1, {
       skills: ['Carpentry'],
@@ -399,7 +422,7 @@ describe('staff controller: PATCH /api/staff/:id', () => {
     expect(staffModel.updateStaffById).not.toHaveBeenCalled();
   });
 
-  it('rejects an unknown active-only skill on PATCH', async () => {
+  it('rejects an unknown catalog skill on PATCH', async () => {
     const res = await patch(1, { skills: ['Ghost Service'] });
     expect(res.status).toBe(400);
     expect(res.body.errors.skills).toBeDefined();

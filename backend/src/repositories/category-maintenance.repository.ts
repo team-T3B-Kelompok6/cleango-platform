@@ -86,6 +86,7 @@ export function createCategoryMaintenanceRepository(
         .select({
           id: serviceCategories.id,
           name: serviceCategories.name,
+          iconUrl: serviceCategories.iconUrl,
           serviceCount,
           orderCount,
           firstServiceId: activeServiceStats.firstServiceId,
@@ -115,6 +116,7 @@ export function createCategoryMaintenanceRepository(
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
+        iconUrl: row.iconUrl ?? null,
         serviceCount: Number(row.serviceCount ?? 0),
         orderCount: Number(row.orderCount ?? 0),
         firstServiceId:

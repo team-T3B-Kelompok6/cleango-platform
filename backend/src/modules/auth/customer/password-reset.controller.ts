@@ -65,7 +65,7 @@ export async function forgotPassword(
       }
     }
 
-    if (!user) {
+    if (!user || user.archivedAt) {
       response.status(404).json({
         message:
           channel === 'email'
@@ -233,7 +233,7 @@ export async function resetPassword(
     const user = await resolveCustomer(identifier);
     const env = getEnv();
     const active =
-      user && user.role === 'customer'
+      user && user.role === 'customer' && !user.archivedAt
         ? await findActivePasswordResetOtp(user.id)
         : null;
 

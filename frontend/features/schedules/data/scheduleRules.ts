@@ -58,11 +58,10 @@ export function groupSchedulesByShift(
   });
 }
 
-/** Dua kartu jadwal per shift pada satu halaman. */
-const SCHEDULE_PAGE_SIZE = 2;
+const SCHEDULE_PAGE_SIZE = 6;
 
 /**
- * Potong jadwal dua kartu per shift per halaman.
+ * Tampilkan hingga enam kartu jadwal per shift pada satu halaman.
  * Halaman mengikuti shift terpanjang; from/to melacak posisi gabungan.
  */
 export function paginateSchedules<T extends RecordData>(
@@ -132,7 +131,7 @@ export function scheduleStaffOptions(staff: Staff[], current?: string) {
       ...staff
         .filter(
           (person) =>
-            person.name === current ||
+            (person.name === current && person.status !== 'Masa Training') ||
             ['Tersedia', 'Bertugas'].includes(person.status),
         )
         .map((person) => person.name),

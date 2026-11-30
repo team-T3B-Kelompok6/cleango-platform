@@ -114,6 +114,7 @@ export async function login(
     if (
       !user ||
       user.role !== 'customer' ||
+      user.archivedAt ||
       !(await bcrypt.compare(password, user.passwordHash))
     ) {
       throw new AppError(401, 'Nomor telepon/email atau password salah');
@@ -140,7 +141,7 @@ export async function me(
   try {
     if (!request.user) throw new AppError(401, 'Authentication diperlukan');
     const user = await findUserById(request.user.id);
-    if (!user || user.role !== 'customer')
+    if (!user || user.role !== 'customer' || user.archivedAt)
       throw new AppError(404, 'Customer tidak ditemukan');
     response.status(200).json({ data: publicUser(user) });
   } catch (error) {
@@ -271,7 +272,7 @@ export async function socialLogin(
       name: name || email.split('@')[0] || email,
     });
 
-    if (user.role !== 'customer')
+    if (user.role !== 'customer' || user.archivedAt)
       throw new AppError(401, 'Akun ini bukan akun customer');
 
     response.status(200).json({

@@ -44,12 +44,14 @@ export function InvoiceDialog({ order }: { order: Order }) {
       </DialogBody>
       <DialogFooter>
         <DialogCloseAction />
-        <Link
-          className={buttonVariants({ variant: 'primary' })}
-          href={'/pesanan/' + encodeURIComponent(order.id)}
-        >
-          {REPORT_COPY.invoice.open}
-        </Link>
+        {!order.customerArchived && (
+          <Link
+            className={buttonVariants({ variant: 'primary' })}
+            href={'/pesanan/' + encodeURIComponent(order.id)}
+          >
+            {REPORT_COPY.invoice.open}
+          </Link>
+        )}
       </DialogFooter>
     </DialogTrigger>
   );

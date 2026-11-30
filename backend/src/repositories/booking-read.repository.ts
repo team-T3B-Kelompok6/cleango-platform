@@ -65,6 +65,8 @@ export class BookingReadRepository {
       recipientName: sql<string>`COALESCE(NULLIF(${addresses.recipientName}, ''), ${users.name})`,
       recipientPhone: sql<string | null>`COALESCE(NULLIF(${addresses.recipientPhone}, ''), ${users.phone})`,
       cleanerName: cleaners.name,
+      cleanerPhotoUrl: cleaners.photoUrl,
+      cleanerPhone: sql<string | null>`CASE WHEN ${bookings.status} IN ('assigned','departed','en_route','in_progress') THEN ${cleaners.phone} ELSE NULL END`,
       cleanerCompletedBookings: sql<number | null>`CASE WHEN ${cleaners.id} IS NULL THEN NULL ELSE (${completedCount}) END`,
       address: sql<string>`TRIM(CONCAT_WS(', ', NULLIF(TRIM(${addresses.streetAddress}), ''),
         CASE WHEN ${addresses.city} IS NULL OR TRIM(${addresses.city}) = ''
@@ -116,13 +118,13 @@ export class BookingReadRepository {
 
   async findOwnedAddress(customerId: number, addressId: number): Promise<OwnedBookingAddress | null> {
     const [row] = await this.executor.select({ id: addresses.id, label: addresses.label })
-      .from(addresses).where(and(eq(addresses.id, addressId), eq(addresses.userId, customerId))).limit(1);
+      .from(addresses).where(and(eq(addresses.id, addressId), eq(addresses.userId, customerId), isNull(addresses.archivedAt))).limit(1);
     return row ? { id: Number(row.id), label: String(row.label) } : null;
   }
 
   async findPrimaryAddressId(customerId: number): Promise<number | null> {
     const [row] = await this.executor.select({ id: addresses.id }).from(addresses)
-      .where(eq(addresses.userId, customerId)).orderBy(desc(addresses.isPrimary), asc(addresses.id)).limit(1);
+      .where(and(eq(addresses.userId, customerId), isNull(addresses.archivedAt))).orderBy(desc(addresses.isPrimary), asc(addresses.id)).limit(1);
     return row ? Number(row.id) : null;
   }
 

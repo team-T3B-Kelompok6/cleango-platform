@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, UiIcon } from '@/components/ui';
 import { StaffAvatar } from '@/components/ui/StaffAvatar';
+import { StaffPhotoCrop } from './StaffPhotoCrop';
 
 /** Unggah/ganti/hapus foto petugas dengan pratinjau lokal. */
 export function StaffPhotoField({
@@ -29,6 +30,7 @@ export function StaffPhotoField({
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(url);
   const [fileError, setFileError] = useState('');
+  const [candidate, setCandidate] = useState<File | null>(null);
   useEffect(() => {
     if (!file) {
       setPreview(removed ? null : url);
@@ -98,9 +100,20 @@ export function StaffPhotoField({
           }
           setFileError('');
           onInvalid(false);
-          onSelect(selected);
+          event.target.value = '';
+          setCandidate(selected);
         }}
       />
+      {candidate && (
+        <StaffPhotoCrop
+          file={candidate}
+          onClose={() => setCandidate(null)}
+          onConfirm={(cropped) => {
+            onSelect(cropped);
+            setCandidate(null);
+          }}
+        />
+      )}
       {(fileError || error) && (
         <p className="mt-4 block text-sm font-normal text-danger" role="alert">
           {fileError || error}

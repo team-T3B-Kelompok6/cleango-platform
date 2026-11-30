@@ -240,6 +240,25 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('promo repository database', (
     expect(await service.deletePromoById(Number(promo.id))).toBe(false);
   });
 
+  it('menghapus promo dari daftar tanpa menghapus riwayat pemakaian', async () => {
+    const promo = await createPromo({ bannerUrl: 'https://example.invalid/used.png' });
+    const id = Number(promo.id);
+    const customer = await insertUser('archive');
+    const booking = await createBooking(customer);
+    await fixture.execute('UPDATE bookings SET promo_id = ? WHERE id = ?', [id, booking]);
+    await addUsage(id, booking, customer, 'redeemed');
+
+    expect(await service.deletePromoById(id)).toBe(true);
+    expect(await service.findPromo(id)).toBeNull();
+    expect(await service.findPromoByCode(promo.code)).toMatchObject({ active: false });
+    expect(await service.listPromos()).not.toContainEqual(expect.objectContaining({ id: promo.id }));
+    expect(await service.listPromoBanners()).not.toContainEqual(expect.objectContaining({ id: promo.id }));
+    expect(await service.updatePromoById(id, { active: true })).toBeNull();
+    expect(await repo.countPromoUsageByCustomer(id, customer)).toBe(1);
+    const [rows] = await fixture.execute<mysql.RowDataPacket[]>('SELECT promo_id FROM bookings WHERE id = ?', [booking]);
+    expect(Number(rows[0]?.promo_id)).toBe(id);
+  });
+
   it('update sebagian, empty, dan null eksplisit mengikuti legacy', async () => {
     const promo = await createPromo({
       name: 'Nama Awal',
@@ -296,12 +315,13 @@ describe.skipIf(process.env.RUN_DB_TESTS !== '1')('promo repository database', (
     const userA = await insertUser('limit-a');
     const userB = await insertUser('limit-b');
     const bookingA = await createBooking(userA);
+    const redeemedBooking = await createBooking(userA);
     const bookingB = await createBooking(userB);
     const reservedPromo = await createPromo({ perCustomerLimit: 1 });
     const redeemedPromo = await createPromo({ perCustomerLimit: 1 });
     const releasedPromo = await createPromo({ perCustomerLimit: 1 });
     await addUsage(Number(reservedPromo.id), bookingA, userA, 'reserved');
-    await addUsage(Number(redeemedPromo.id), bookingA, userA, 'redeemed');
+    await addUsage(Number(redeemedPromo.id), redeemedBooking, userA, 'redeemed');
     await addUsage(Number(releasedPromo.id), bookingB, userB, 'released');
 
     const idsA = (await service.listActivePromos(userA)).map((item) => item.id);

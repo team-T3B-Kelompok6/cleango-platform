@@ -58,6 +58,18 @@ function qualified(column: AnyMySqlColumn) {
 }
 
 const BOOKING_ONCE = sql<number>`count(distinct ${qualified(bookings.id)})`;
+const jakartaDay = sql`date(utc_timestamp() + interval 7 hour)`;
+const withinPromoPeriod = and(
+  sql`${promos.startsAt} < ${jakartaDay} + interval 1 day`,
+  sql`${promos.endsAt} >= ${jakartaDay}`,
+);
+export const visiblePromo = and(
+  eq(promos.isActive, true),
+  isNull(promos.archivedAt),
+  withinPromoPeriod,
+);
+const availablePromo = and(visiblePromo, or(isNull(promos.quota), lt(promos.usedCount, promos.quota)));
+const duePromoNotification = and(availablePromo, isNull(promos.notifiedAt));
 
 // QRIS lunas: booking punya pembayaran non-tunai berstatus paid, booking belum
 // batal atau dijadwalkan ulang. Tunai baru dipakai setelah admin berhasil
@@ -110,6 +122,7 @@ export function createPromoRepository(executor: PromoExecutor) {
       return executor
         .select(FACTS_COLUMNS)
         .from(promos)
+        .where(isNull(promos.archivedAt))
         .orderBy(desc(promos.createdAt));
     },
 
@@ -119,10 +132,8 @@ export function createPromoRepository(executor: PromoExecutor) {
         .from(promos)
         .where(
           and(
-            eq(promos.isActive, true),
+            visiblePromo,
             isNotNull(promos.bannerUrl),
-            sql`${promos.startsAt} <= now()`,
-            sql`${promos.endsAt} > now()`,
           ),
         )
         .orderBy(desc(promos.createdAt));
@@ -152,10 +163,7 @@ export function createPromoRepository(executor: PromoExecutor) {
         .from(promos)
         .where(
           and(
-            eq(promos.isActive, true),
-            sql`${promos.startsAt} <= now()`,
-            sql`${promos.endsAt} > now()`,
-            or(isNull(promos.quota), lt(promos.usedCount, promos.quota)),
+            availablePromo,
             lt(perCustomer, promos.perCustomerLimit),
           ),
         )
@@ -185,7 +193,7 @@ export function createPromoRepository(executor: PromoExecutor) {
       const rows = await executor
         .select(FACTS_COLUMNS)
         .from(promos)
-        .where(eq(promos.id, id))
+        .where(and(eq(promos.id, id), isNull(promos.archivedAt)))
         .limit(1);
       return rows[0] ?? null;
     },
@@ -199,17 +207,35 @@ export function createPromoRepository(executor: PromoExecutor) {
       return rows[0] ?? null;
     },
 
+    async dueNotificationIds(): Promise<number[]> {
+      const rows = await executor.select({ id: promos.id }).from(promos)
+        .where(duePromoNotification)
+        .orderBy(asc(promos.startsAt), asc(promos.id))
+        .limit(50);
+      return rows.map(({ id }) => id);
+    },
+
+    async claimNotification(id: number): Promise<boolean> {
+      const [result] = await executor.update(promos)
+        .set({ notifiedAt: sql`utc_timestamp()`, updatedAt: sql`${promos.updatedAt}` })
+        .where(and(eq(promos.id, id), duePromoNotification));
+      return (result?.affectedRows ?? 0) > 0;
+    },
+
     async insert(values: PromoWrite): Promise<number> {
       const [result] = await executor.insert(promos).values(values);
       return Number(result.insertId);
     },
 
     async updateFields(id: number, patch: PromoPatch): Promise<void> {
-      await executor.update(promos).set(patch).where(eq(promos.id, id));
+      await executor.update(promos).set(patch)
+        .where(and(eq(promos.id, id), isNull(promos.archivedAt)));
     },
 
     async deleteById(id: number): Promise<boolean> {
-      const [result] = await executor.delete(promos).where(eq(promos.id, id));
+      const [result] = await executor.update(promos)
+        .set({ isActive: false, archivedAt: sql`utc_timestamp()` })
+        .where(and(eq(promos.id, id), isNull(promos.archivedAt)));
       return (result?.affectedRows ?? 0) > 0;
     },
   };

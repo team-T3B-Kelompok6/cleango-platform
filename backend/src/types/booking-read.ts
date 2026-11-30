@@ -38,6 +38,8 @@ export interface CustomerBookingFields {
   recipientName: string;
   recipientPhone: string | null;
   cleanerName: string | null;
+  cleanerPhotoUrl: string | null;
+  cleanerPhone: string | null;
   cleanerCompletedBookings: number | string | null;
   address: string;
 }
