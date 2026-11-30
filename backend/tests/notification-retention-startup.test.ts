@@ -19,6 +19,9 @@ vi.mock('../src/config/env.js', () => ({
 vi.mock('../src/modules/cleaner-task/cleaner-auto-assignment.js', () => ({
   startAutoAssignment: () => () => {},
 }));
+vi.mock('../src/modules/notifications/promo-notification-scheduler.js', () => ({
+  startPromoNotificationScheduler: () => () => {},
+}));
 vi.mock('../src/app.js', () => ({
   createApp: hoisted.createApp,
 }));

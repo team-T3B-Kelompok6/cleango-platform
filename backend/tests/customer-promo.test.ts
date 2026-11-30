@@ -189,8 +189,9 @@ describe('customer promo queries', () => {
     const [sql, params] = harness.db.query.mock.calls[0]!;
     const text = normalize(String(sql));
     expect(text).toContain('promos.is_active = ?');
-    expect(text).toContain('promos.starts_at <= now()');
-    expect(text).toContain('promos.ends_at > now()');
+    expect(text).toContain('promos.archived_at is null');
+    expect(text).toContain('promos.starts_at < date(utc_timestamp() + interval 7 hour) + interval 1 day');
+    expect(text).toContain('promos.ends_at >= date(utc_timestamp() + interval 7 hour)');
     expect(text).toContain('promos.quota is null');
     expect(text).toContain('promos.used_count < promos.quota');
     expect(text).toMatch(
