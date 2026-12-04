@@ -16,5 +16,6 @@ export {
   deleteBookingReviewPhoto,
   findBookingReview,
   MAX_REVIEW_PHOTOS,
+  REVIEW_WINDOW_DAYS,
   updateBookingReview,
 } from '../../services/review.service.js';

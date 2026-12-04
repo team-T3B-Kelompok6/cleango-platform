@@ -28,24 +28,4 @@ describe('promo correlated usage query', () => {
     );
     expect(queries[0]).not.toMatch(/where `\w+` = `id`/i);
   });
-
-  it('hides exhausted global quota from banners without filtering per customer', async () => {
-    const queries: string[] = [];
-    const client = {
-      query: async (options: { sql: string }) => {
-        queries.push(options.sql);
-        return [[], []];
-      },
-    };
-    const repository = createPromoRepository(
-      drizzle({ client: client as unknown as Pool }),
-    );
-
-    await repository.listBanners();
-
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain('`promos`.`quota` is null or `promos`.`used_count` < `promos`.`quota`');
-    expect(queries[0]).not.toContain('promo_usages');
-    expect(queries[0]).not.toContain('per_customer_limit');
-  });
 });

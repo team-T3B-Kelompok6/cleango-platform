@@ -4,7 +4,6 @@ import type { database } from '../config/database.js';
 import { addresses } from '../models/addresses.js';
 import { services } from '../models/services.js';
 import { bookings } from '../models/bookings.js';
-import { bookingStatusHistory } from '../models/booking-status-history.js';
 import { users } from '../models/users.js';
 import { cleanerAssignments } from '../models/cleaner-assignments.js';
 import { cleaners } from '../models/cleaners.js';
@@ -16,16 +15,6 @@ import { reviews } from '../models/reviews.js';
 import { reviewPhotos } from '../models/review-photos.js';
 import type { CustomerBookingFacts, CustomerBookingListFacts } from '../types/booking-read.js';
 import type { OwnedBookingAddress, ServiceBookingFacts } from '../types/booking-read.js';
-
-export const bookingRefundDeadline = sql<Date | null>`CASE
-  WHEN ${payments.status} = 'paid' AND ${bookings.status} = 'cancelled'
-  THEN 172800000 + (
-    SELECT UNIX_TIMESTAMP(MAX(${bookingStatusHistory.createdAt})) * 1000
-    FROM ${bookingStatusHistory}
-    WHERE ${bookingStatusHistory.bookingId} = ${bookings.id}
-      AND ${bookingStatusHistory.status} = ${bookings.status}
-  )
-END`.mapWith((epoch: number | string) => new Date(Number(epoch)));
 
 export class BookingReadRepository {
   constructor(private readonly executor: typeof database) {}
@@ -70,7 +59,7 @@ export class BookingReadRepository {
       hasReview: sql<number>`${reviews.id} IS NOT NULL`, reviewRating: reviews.rating, reviewComment: reviews.comment,
       reviewEditable: sql<number>`(CASE WHEN ${reviews.id} IS NOT NULL
         THEN (${reviews.createdAt} IS NOT NULL AND ${reviews.createdAt} >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND ${reviews.createdAt} <= NOW())
-        ELSE (${bookings.status} = 'completed') END)`,
+        ELSE (${bookings.completedAt} IS NOT NULL AND ${bookings.completedAt} >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND ${bookings.completedAt} <= NOW()) END)`,
       reviewPhotoIds: sql<string | null>`(${photoIds})`, reviewPhotos: sql<string | null>`(${photos})`,
       addressLabel: addresses.label, landmark: addresses.landmark,
       recipientName: sql<string>`COALESCE(NULLIF(${addresses.recipientName}, ''), ${users.name})`,
@@ -84,7 +73,6 @@ export class BookingReadRepository {
           OR ${addresses.streetAddress} LIKE CONCAT('%', TRIM(${addresses.city}), '%') THEN NULL ELSE TRIM(${addresses.city}) END,
         CASE WHEN ${addresses.province} IS NULL OR TRIM(${addresses.province}) = ''
           OR ${addresses.streetAddress} LIKE CONCAT('%', TRIM(${addresses.province}), '%') THEN NULL ELSE TRIM(${addresses.province}) END))`,
-      refundDeadlineAt: bookingRefundDeadline,
     };
   }
 
@@ -104,10 +92,6 @@ export class BookingReadRepository {
     return this.executor.select({ ...this.customerSelection(),
       startedAt: sql<number | null>`UNIX_TIMESTAMP(${cleanerTaskStages.startedAt}) * 1000`,
       latitude: sql<number | null>`${addresses.latitude}`, longitude: sql<number | null>`${addresses.longitude}`,
-      reviewDeadlineAt: sql<Date | null>`CASE WHEN ${bookings.status} = 'completed'
-        AND ${reviews.id} IS NOT NULL AND ${reviews.createdAt} <= NOW()
-        THEN UNIX_TIMESTAMP(${reviews.createdAt}) * 1000 + 86400000 END`
-        .mapWith((epoch: number | string) => new Date(Number(epoch))),
     }).from(bookings).innerJoin(services, eq(services.id, bookings.serviceId))
       .innerJoin(addresses, eq(addresses.id, bookings.addressId)).innerJoin(users, eq(users.id, bookings.customerId))
       .leftJoin(cleanerAssignments, eq(cleanerAssignments.bookingId, bookings.id))

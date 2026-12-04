@@ -185,7 +185,7 @@ suite('booking reviews against the database (RUN_DB_TESTS=1)', () => {
     expect(reviews[0]?.photos).toHaveLength(2);
   });
 
-  it('closes edit after 24 hours and permits a first review of an old completed order', async () => {
+  it('closes edit after 24 hours from review and create after 7 days from completion', async () => {
     const { createBookingReview, updateBookingReview } = await import('../src/modules/review/review.model.js');
     await db.execute(
       "UPDATE reviews SET created_at = DATE_SUB(NOW(), INTERVAL 2 DAY) WHERE booking_id = ?",
@@ -206,7 +206,7 @@ suite('booking reviews against the database (RUN_DB_TESTS=1)', () => {
     bookings.push(Number(fresh.insertId));
     expect(
       await createBookingReview(customerA, Number(fresh.insertId), { rating: 5, comment: null }),
-    ).toMatchObject({ ok: true });
+    ).toEqual({ ok: false, reason: 'WINDOW_CLOSED' });
   });
 
   it('rejects another customer and an unfinished booking', async () => {

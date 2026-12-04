@@ -4,7 +4,6 @@ import type { database } from '../config/database.js';
 import { bookings } from '../models/bookings.js';
 import { cleanerAssignments } from '../models/cleaner-assignments.js';
 import { cleaners } from '../models/cleaners.js';
-import { staffShifts } from '../models/staff-shifts.js';
 import type {
   StaffInsertFields,
   StaffRecord,
@@ -57,13 +56,6 @@ function staffSelect(executor: StaffExecutor) {
       completedBookings: sql<number>`COALESCE(${completed.total}, 0)`.mapWith(
         Number,
       ),
-      hasUpcomingShift: sql<number>`EXISTS (
-        SELECT 1 FROM ${staffShifts}
-        WHERE ${staffShifts.cleanerId} = ${cleaners.id}
-          AND ${staffShifts.status} <> 'Nonaktif'
-          AND (${staffShifts.isDaily} = TRUE OR
-               ${staffShifts.scheduleDate} >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))
-      )`.mapWith(Number),
     })
     .from(cleaners)
     .leftJoin(trainers, eq(cleaners.trainerId, trainers.id))

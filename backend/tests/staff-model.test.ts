@@ -68,7 +68,7 @@ import {
 
 // Urutan baris mengikuti proyeksi repository staffSelect:
 // id, name, phone, area, photoUrl, trainerId, trainerName, trainerSkills,
-// skills, databaseStatus, active, completedBookings, hasUpcomingShift.
+// skills, databaseStatus, active, completedBookings.
 const STAFF_SELECT_ORDER = [
   'id',
   'name',
@@ -82,7 +82,6 @@ const STAFF_SELECT_ORDER = [
   'databaseStatus',
   'active',
   'completedBookings',
-  'hasUpcomingShift',
 ] as const;
 
 const DEFAULT_STAFF_ROW: readonly unknown[] = [
@@ -97,7 +96,6 @@ const DEFAULT_STAFF_ROW: readonly unknown[] = [
   null,
   'available',
   1,
-  0,
   0,
 ];
 
@@ -205,18 +203,12 @@ describe('staff model: row mapping', () => {
 
   it('normalises rows into Staff[] on listStaff', async () => {
     harness.state.rows = [
-      staffRow({ 0: 2, 1: 'Budi', 12: 1 }),
-      staffRow({ 0: 3, 1: 'Budi', 12: 0 }),
+      staffRow({ 0: 2, 1: 'Budi' }),
+      staffRow({ 0: 3, 1: 'Ani' }),
     ];
     const list = await listStaff();
     expect(list).toHaveLength(2);
     expect(list.map((s) => s.id)).toEqual(['2', '3']);
-    expect(list.map((s) => s.hasUpcomingShift)).toEqual([true, false]);
-    const sql = statementsWith(/^select/i)[0]?.sql;
-    expect(sql).toContain('`staff_shifts`.`cleaner_id` = `cleaners`.`id`');
-    expect(sql).toContain("`staff_shifts`.`status` <> 'Nonaktif'");
-    expect(sql).toContain('`staff_shifts`.`is_daily` = TRUE');
-    expect(sql).toContain('`staff_shifts`.`schedule_date` >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)');
   });
 });
 

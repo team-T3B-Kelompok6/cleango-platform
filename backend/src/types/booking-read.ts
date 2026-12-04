@@ -24,7 +24,6 @@ export interface CustomerBookingFields {
   totalAmount: number;
   paymentStatus: string | null;
   paymentMethod: string | null;
-  refundDeadlineAt: Date | null;
   checkoutUrl: string | null;
   holdUntil: Date | null;
   notes: string;
@@ -59,14 +58,12 @@ export interface CustomerBookingDetail extends CustomerBookingFields {
 }
 
 export interface CustomerBookingListFacts extends CustomerBookingFacts {
-  reviewDeadlineAt: Date | null;
   startedAt: number | null;
   latitude: number | null;
   longitude: number | null;
 }
 
 export interface CustomerBookingRow extends CustomerBookingFields {
-  reviewDeadlineAt: Date | null;
   databaseStatus: string;
   startedAt: Date | number | null;
   latitude: number | null;

@@ -8,7 +8,7 @@ import type {
   Resource,
   Service,
 } from '@/types';
-import { displayId, numberAdminRecords, recordNumber } from '@/lib/display';
+import { displayId } from '@/lib/display';
 import { RecordDetailModal } from './RecordDetailModal';
 import { ResourceFormServer } from './ResourceFormServer';
 import { ServicePreview } from '@/features/services';
@@ -38,11 +38,7 @@ export async function RecordDetailServer({
         : resource === 'faqs'
           ? 'Tampilan pertanyaan umum yang dapat dilihat pelanggan di aplikasi.'
           : resource === 'customers'
-            ? recordNumber(
-                numberAdminRecords(await list('customers'), true).find(
-                  ({ id }) => id === record.id,
-                ) ?? record,
-              )
+            ? 'ID Pelanggan: #' + displayId(record.id)
             : '#' +
               displayId(record.id) +
               ' · Informasi layanan yang tampil di aplikasi.';

@@ -102,18 +102,6 @@ beforeEach(() => {
 });
 
 describe('review belongs to service, not assigned cleaner', () => {
-  it.each([null, String(Date.now() - 30 * 86_400_000)])(
-    'accepts a first review of a completed order with completion timestamp %s',
-    async (completedAt) => {
-      harness.state.rows = [bookingStateRow({ 3: completedAt })];
-      expect(await createBookingReview(3, 12, { rating: 5, comment: null }))
-        .toEqual({ ok: true, id: 7 });
-      harness.state.rows = [bookingStateRow({ 3: completedAt, 4: 7 })];
-      expect(await createBookingReview(3, 12, { rating: 5, comment: null }))
-        .toEqual({ ok: false, reason: 'DUPLICATE' });
-    },
-  );
-
   it('creates service review without a cleaner link or cleaner rating writes', async () => {
     expect(
       await createBookingReview(3, 12, { rating: 5, comment: 'Bersih' }),

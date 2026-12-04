@@ -313,6 +313,9 @@ export async function updateBookingById(
           id, Number(rows[0].promoId),
         );
       }
+      notification = await insertOrderStatusNotification(
+        connection, Number(rows[0].customerId), id, String(rows[0].code), status,
+      );
       await connection.execute(
         `INSERT INTO booking_status_history
            (booking_id, status, actor_type, actor_user_id, actor_cleaner_id, notes)
@@ -325,9 +328,6 @@ export async function updateBookingById(
           actor.cleanerId ?? null,
           actor.notes ?? null,
         ],
-      );
-      notification = await insertOrderStatusNotification(
-        connection, Number(rows[0].customerId), id, String(rows[0].code), status,
       );
     }
     if (scheduleChanged && !changed) {

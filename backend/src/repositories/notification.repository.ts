@@ -1,9 +1,6 @@
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { notifications } from '../models/notifications.js';
-import { bookings } from '../models/bookings.js';
-import { payments } from '../models/payments.js';
-import { bookingRefundDeadline } from './booking-read.repository.js';
 import { promos } from '../models/promos.js';
 import { users } from '../models/users.js';
 import { visiblePromo } from './promo.repository.js';
@@ -24,17 +21,6 @@ const NOTIFICATION_COLUMNS = {
   createdAt: notifications.createdAt,
   bookingId: notifications.bookingId,
 } as const;
-
-export async function findRefundDeadlineForNotification(
-  executor: NotificationExecutor, userId: number, bookingId: number,
-): Promise<Date | null> {
-  const [booking] = await executor.select({ deadline: bookingRefundDeadline })
-    .from(bookings)
-    .innerJoin(payments, eq(payments.bookingId, bookings.id))
-    .where(and(eq(bookings.id, bookingId), eq(bookings.customerId, userId)))
-    .limit(1);
-  return booking?.deadline ?? null;
-}
 
 type NotificationRow = {
   id: number;

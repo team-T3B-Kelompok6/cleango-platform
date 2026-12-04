@@ -1,5 +1,5 @@
 import type { RecordData } from '@/types';
-import { recordNumber } from '@/lib/display';
+import { displayId } from '@/lib/display';
 import { valueText } from '@/lib/resources';
 import { staffStatusLabel } from '@/lib/staff';
 import { StatusBadge, UiIcon } from '@/components/ui';
@@ -11,9 +11,11 @@ import { staffPhotoSource } from '@/lib/staff-photo';
 /** Baris daftar petugas: status operasional, keahlian, dan aksi. */
 export function StaffRow({
   item,
+  index,
   edit,
 }: {
   item: RecordData;
+  index?: number;
   edit: (item: RecordData, label?: string) => React.ReactNode;
 }) {
   const status = staffStatusLabel(item);
@@ -21,10 +23,8 @@ export function StaffRow({
     <article className="flex min-w-0 flex-col rounded-card border border-line bg-surface p-16">
       <div className="min-w-0">
         <span className="flex flex-wrap items-center gap-5 text-sm leading-[1.5] text-ink-muted">
-          {recordNumber(item)} · <StatusBadge status={status} />
-          {status === 'Siaga & Tersedia' && item.hasUpcomingShift === false && (
-            <StatusBadge status="Belum Terjadwal" />
-          )}
+          {index ? `#${index}` : `#${displayId(item.id)}`} ·{' '}
+          <StatusBadge status={status} />
         </span>
         <h3 className="mt-7 flex items-center gap-8 text-lg leading-[1.5] font-semibold">
           <StaffAvatar

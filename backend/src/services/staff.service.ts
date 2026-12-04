@@ -70,7 +70,6 @@ function mapStaff(row: StaffRecord, available: Set<string>): Staff {
     skills: status === 'Masa Training' ? [] : parseSkills(row.skills, available),
     status,
     completedBookings: Number(row.completedBookings ?? 0),
-    hasUpcomingShift: row.hasUpcomingShift === 1,
   };
 }
 

@@ -19,7 +19,7 @@ function load(file) {
   const resolve = (id) => {
     if (id === 'react/jsx-runtime') return require(id);
     if (id === '@/lib/api') return { ApiError: Error, list: async () => [] };
-    if (id === '@/lib/display') return { displayId: (id) => id, recordNumber: ({ id }) => '#' + id };
+    if (id === '@/lib/display') return { displayId: (id) => id };
     if (id === '@/lib/resources') return { valueText: String, rupiah: String };
     if (id === '@/lib/whatsapp') return { whatsappLink: () => null };
     if (id === '@/lib/staff-photo') return { staffPhotoSource: () => null };
@@ -72,11 +72,6 @@ function text(node) {
   if (Array.isArray(node)) return node.map(text).join('');
   return text(node.props?.children);
 }
-function hasStatus(node, status) {
-  if (Array.isArray(node)) return node.some((child) => hasStatus(child, status));
-  return node != null && typeof node === 'object' &&
-    (node.props?.status === status || hasStatus(node.props?.children, status));
-}
 const staff = {
   id: '1',
   name: 'Sari',
@@ -88,13 +83,6 @@ const staff = {
 };
 const { StaffRow } = load('features/staff/components/StaffRow.tsx');
 const list = text(StaffRow({ item: staff, edit: () => null }));
-const row = (overrides) => StaffRow({ item: {
-  ...staff, operationalStatus: 'Siaga & Tersedia', ...overrides,
-}, edit: () => null });
-assert.ok(hasStatus(row({ hasUpcomingShift: false }), 'Belum Terjadwal'));
-assert.ok(!hasStatus(row({ hasUpcomingShift: true }), 'Belum Terjadwal'));
-assert.ok(!hasStatus(row({}), 'Belum Terjadwal'));
-assert.ok(!hasStatus(row({ hasUpcomingShift: false, operationalStatus: 'Masa Training' }), 'Belum Terjadwal'));
 assert.ok(
   !list.includes('4.9'),
   'Staff list must not display legacy person rating',

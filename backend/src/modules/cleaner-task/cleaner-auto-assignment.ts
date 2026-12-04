@@ -6,7 +6,6 @@ import { payments } from '../../models/payments.js';
 import { AppError } from '../../lib/AppError.js';
 import { assignCleaner, AssignmentConflictError } from './cleaner-assignment.js';
 import { createLinkToken, linkExpiresAt } from './cleaner-task-link.js';
-import { sendAutomaticAssignmentLink } from './cleaner-assignment-whatsapp.js';
 
 const INTERVAL_MS = 15_000;
 const BATCH_SIZE = 20;
@@ -23,20 +22,18 @@ export async function assignPendingBookings(afterId: number): Promise<number> {
       gt(orders.id, afterId),
       eq(orders.status, 'confirmed'),
       or(and(eq(payments.method, 'cash'), eq(payments.status, 'pending')), eq(payments.status, 'paid')),
-      sql`${orders.scheduledDate} = DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)`,
-      sql`TIMESTAMP(${orders.scheduledDate}, ${orders.scheduledStartTime}) > UTC_TIMESTAMP() + INTERVAL 7 HOUR`,
-      sql`TIMESTAMP(${orders.scheduledDate}, ${orders.scheduledStartTime}) <= DATE_ADD(UTC_TIMESTAMP() + INTERVAL 7 HOUR, INTERVAL 30 MINUTE)`,
+      sql`TIMESTAMP(${orders.scheduledDate}, ${orders.scheduledStartTime}) > NOW()`,
       or(isNull(orders.holdUntil), sql`${orders.holdUntil} <= NOW()`),
       sql`NOT EXISTS (SELECT 1 FROM cleaner_assignments ca WHERE ca.booking_id = ${orders.id})`,
     ))
     .orderBy(orders.id)
     .limit(BATCH_SIZE);
   for (const { id } of bookings) {
-    const candidates = await database.select({ id: cleaners.id, phone: cleaners.phone })
+    const candidates = await database.select({ id: cleaners.id })
       .from(cleaners)
       .innerJoin(orders, eq(orders.id, id))
       .where(and(
-        eq(cleaners.isActive, true),
+eq(cleaners.isActive, true),
         eq(cleaners.status, 'available'),
         sql`EXISTS (
           SELECT 1 FROM staff_shifts s
@@ -62,7 +59,7 @@ export async function assignPendingBookings(afterId: number): Promise<number> {
           AND EXISTS (
             SELECT 1 FROM staff_shifts load_shift
             WHERE load_shift.cleaner_id = ${cleaners.id}
-              AND (load_shift.is_daily = true OR load_shift.schedule_date = ${orders.scheduledDate})
+              AND load_shift.schedule_date = ${orders.scheduledDate}
               AND load_shift.status <> 'Nonaktif'
               AND load_shift.start_time <= ${orders.scheduledStartTime}
               AND load_shift.end_time > ${orders.scheduledStartTime}
@@ -71,15 +68,15 @@ export async function assignPendingBookings(afterId: number): Promise<number> {
           )
       )`, cleaners.id);
     for (const candidate of candidates) {
-      const token = createLinkToken();
       try {
         await assignCleaner({
           bookingId: Number(id),
           cleanerId: Number(candidate.id),
           adminId: null,
-          token,
+          token: createLinkToken(),
           expiresAt: linkExpiresAt(),
         });
+        break;
       } catch (error) {
         if (error instanceof AssignmentConflictError) continue;
         if (error instanceof AppError && error.code) {
@@ -89,13 +86,6 @@ export async function assignPendingBookings(afterId: number): Promise<number> {
         console.error('Penugasan otomatis perlu dicoba kembali untuk pesanan', id, error);
         break;
       }
-      const delivery = await sendAutomaticAssignmentLink(String(candidate.phone ?? ''), token);
-      if (delivery !== 'provider_accepted') {
-        console.warn('WhatsApp penugasan otomatis belum diterima provider.', {
-          bookingId: id, cleanerId: candidate.id, delivery,
-        });
-      }
-      break;
     }
   }
   return bookings.length === BATCH_SIZE ? Number(bookings.at(-1)!.id) : 0;

@@ -1,5 +1,4 @@
 import { ApiError, list } from '@/lib/api';
-import { numberAdminRecords, recordNumber } from '@/lib/display';
 import type { Order, Schedule, Staff } from '@/types';
 import { withOrderWorkTimes } from '@/lib/order-work-times';
 import { staffDetailView, staffSkills } from '@/lib/staff';
@@ -26,14 +25,10 @@ export async function StaffDetailServer({
   staff: Staff;
   closeHref?: string;
 }) {
-  const [rawOrders, schedules, team] = await Promise.all([
+  const [rawOrders, schedules] = await Promise.all([
     related<Order>('orders'),
     related<Schedule>('schedules'),
-    list('staff'),
   ]);
-  const number = recordNumber(
-    numberAdminRecords(team, false).find(({ id }) => id === staff.id) ?? staff,
-  );
   const view = staffDetailView({
     staff,
     orders: rawOrders ? await withOrderWorkTimes(rawOrders) : null,
@@ -43,12 +38,11 @@ export async function StaffDetailServer({
     <StaffDetailModal
       key={staff.id}
       closeHref={closeHref}
-      number={number}
+      id={staff.id}
       href={view.href}
       profile={
         <StaffDetail
           staff={staff}
-          number={number}
           skills={staffSkills(staff)}
           status={view.status}
           phone={view.phone}

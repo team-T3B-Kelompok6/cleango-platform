@@ -71,7 +71,7 @@ export async function applyMidtransSessionEvent(event: MidtransSessionEvent): Pr
   try {
     await connection.beginTransaction();
     const [bookings] = await connection.execute<RowDataPacket[]>(
-      'SELECT id, customer_id AS customerId, booking_code AS code, status FROM bookings WHERE id = ? FOR UPDATE', [known.booking_id],
+      'SELECT id, customer_id AS customerId, booking_code AS code FROM bookings WHERE id = ? FOR UPDATE', [known.booking_id],
     );
     const booking = bookings[0];
     const [sessions] = await connection.execute<Session[]>(
@@ -112,7 +112,6 @@ export async function applyMidtransSessionEvent(event: MidtransSessionEvent): Pr
     if (paid) {
       notification = await redeemAndNotify(
         connection, Number(booking.customerId), known.booking_id, String(booking.code),
-        booking.status === 'cancelled',
       );
     } else {
       notification = await insertPaymentExpiredNotification(
@@ -156,10 +155,10 @@ export async function confirmAwaitingPayment(connection: PoolConnection, booking
   );
 }
 
-async function redeemAndNotify(connection: PoolConnection, customerId: number, bookingId: number, code: string, cancelledBooking: boolean): Promise<CustomerNotificationEvent> {
+async function redeemAndNotify(connection: PoolConnection, customerId: number, bookingId: number, code: string): Promise<CustomerNotificationEvent> {
   await confirmAwaitingPayment(connection, bookingId);
   await connection.execute("UPDATE promo_usages SET status = 'redeemed' WHERE booking_id = ? AND status = 'reserved'", [bookingId]);
-  return insertPaymentAcceptedNotification(connection, customerId, bookingId, code, cancelledBooking);
+  return insertPaymentAcceptedNotification(connection, customerId, bookingId, code);
 }
 
 /** Legacy path remains for cash tests/integrations; digital settles only through session verification. */
@@ -175,7 +174,7 @@ export async function applyPaymentEvent(event: {
   try {
     await connection.beginTransaction();
     const [bookings] = await connection.execute<RowDataPacket[]>(
-      'SELECT customer_id AS customerId, booking_code AS code, status FROM bookings WHERE id = ? FOR UPDATE', [event.bookingId],
+      'SELECT customer_id AS customerId, booking_code AS code FROM bookings WHERE id = ? FOR UPDATE', [event.bookingId],
     );
     const [sessions] = await connection.execute<Session[]>(
       'SELECT id, reference_id, status FROM payment_sessions WHERE booking_id = ? ORDER BY id DESC FOR UPDATE', [event.bookingId],
@@ -200,7 +199,6 @@ export async function applyPaymentEvent(event: {
     if (event.status === 'paid') {
       notification = await redeemAndNotify(
         connection, Number(booking.customerId), event.bookingId, String(booking.code),
-        booking.status === 'cancelled',
       );
     } else if (event.status === 'expired') {
       notification = await insertPaymentExpiredNotification(

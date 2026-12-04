@@ -67,10 +67,6 @@ it('cash completion emits both completed and payment accepted once', async () =>
   expect(writes.filter((sql) => /insert into `notifications`/i.test(sql))).toHaveLength(2);
   expect(mocks.push).toHaveBeenCalledTimes(2);
   expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({ type: 'payment' }));
-  expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({
-    type: 'order',
-    message: expect.not.stringContaining('refund'),
-  }));
 });
 it('commit failure cannot send push', async () => {
   failCommit = true;

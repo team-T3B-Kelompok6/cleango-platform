@@ -6,8 +6,8 @@ export function StaffList({ shown, resource, edit }: RecordListProps) {
   if (resource !== 'staff') return null;
   return (
     <>
-      {shown.map((item) => (
-        <StaffRow key={item.id} item={item} edit={edit} />
+      {shown.map((item, index) => (
+        <StaffRow key={item.id} item={item} index={index + 1} edit={edit} />
       ))}
     </>
   );

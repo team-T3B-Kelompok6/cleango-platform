@@ -15,6 +15,8 @@ import type {
   ReviewUpdateResult,
 } from '../types/review.js';
 
+// Buat ulasan: 7 hari sejak booking selesai.
+export const REVIEW_WINDOW_DAYS = 7;
 // Edit teks/foto: 24 jam sejak ulasan dibuat, bukan sejak booking selesai.
 export const REVIEW_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_REVIEW_PHOTOS = 3;
@@ -24,6 +26,11 @@ function usableAnchor(value: Date | null): value is Date {
   if (!(value instanceof Date) || !Number.isFinite(value.getTime())) return false;
   // Tanggal di masa depan tidak boleh membuka akses create/edit.
   return value.getTime() <= Date.now();
+}
+
+export function withinWindow(completedAt: Date | null): boolean {
+  if (!usableAnchor(completedAt)) return false;
+  return Date.now() <= completedAt.getTime() + REVIEW_WINDOW_DAYS * 86_400_000;
 }
 
 export function withinEditWindow(createdAt: Date | null): boolean {
@@ -52,9 +59,14 @@ function guard(
   requireExisting: boolean,
 ): ReviewFailure | 'MISSING' | null {
   if (state.status !== 'completed') return 'NOT_COMPLETED';
-  if (!requireExisting) return state.reviewId === null ? null : 'DUPLICATE';
-  if (state.reviewId === null) return 'MISSING';
-  return withinEditWindow(state.createdAt) ? null : 'WINDOW_CLOSED';
+  if (requireExisting && state.reviewId === null) return 'MISSING';
+  // Create: jendela 7 hari dari completedAt. Edit: jendela 24 jam dari createdAt.
+  const inWindow = requireExisting
+    ? withinEditWindow(state.createdAt)
+    : withinWindow(state.completedAt);
+  if (!inWindow) return 'WINDOW_CLOSED';
+  if (!requireExisting && state.reviewId !== null) return 'DUPLICATE';
+  return null;
 }
 
 // mysql2 menandai duplikat lewat ER_DUP_ENTRY; Drizzle membungkusnya di cause.

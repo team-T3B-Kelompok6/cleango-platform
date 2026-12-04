@@ -132,7 +132,7 @@ export function createPromoRepository(executor: PromoExecutor) {
         .from(promos)
         .where(
           and(
-            availablePromo,
+            visiblePromo,
             isNotNull(promos.bannerUrl),
           ),
         )

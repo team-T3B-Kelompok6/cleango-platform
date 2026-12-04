@@ -71,12 +71,6 @@ async function execute(sql: string, values: unknown[] = []) {
 
 async function query(options: { sql: string; rowsAsArray?: boolean }, values: unknown[] = []) {
   expect(inTransaction).toBe(true);
-  if (/^select CASE/i.test(options.sql)) {
-    expect(values).toEqual([9, 4, 1]);
-    expect(options.rowsAsArray).toBe(true);
-    expect(payment?.status).toBe('paid');
-    return [[[Date.now() + 86400000]], []];
-  }
   expect(options.sql).toMatch(/^insert into `notifications` /);
   expect(options.rowsAsArray).not.toBe(true);
   if (values[4] === 'Pesanan dikonfirmasi') {
@@ -91,9 +85,7 @@ async function query(options: { sql: string; rowsAsArray?: boolean }, values: un
   } else {
     expect(values).toEqual([
       4, 9, null, 'payment', 'Pembayaran diterima',
-      booking?.status === 'cancelled'
-        ? expect.stringContaining('Jika perlu refund')
-        : 'Pembayaran untuk pesanan BK-9 sudah diterima.',
+      'Pembayaran untuk pesanan BK-9 sudah diterima.',
     ]);
   }
   statements.push(options.sql);

@@ -10,6 +10,7 @@ import {
   createBookingReview,
   deleteBookingReviewPhoto,
   findBookingReview,
+  REVIEW_WINDOW_DAYS,
   updateBookingReview,
 } from './review.model.js';
 
@@ -188,6 +189,12 @@ export async function postBookingReview(
           409,
           'Ulasan hanya tersedia setelah pesanan selesai.',
           'REVIEW_NOT_READY',
+        );
+      if (result.reason === 'WINDOW_CLOSED')
+        throw new AppError(
+          409,
+          `Batas waktu mengulas sudah lewat (${REVIEW_WINDOW_DAYS} hari setelah selesai).`,
+          'REVIEW_WINDOW_CLOSED',
         );
       throw new AppError(
         409,

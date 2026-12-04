@@ -52,9 +52,7 @@ export async function assignCleaner(input: {
          DATE_FORMAT(b.scheduled_date, '%Y-%m-%d') AS date,
          TIME_FORMAT(b.scheduled_start_time, '%H:%i') AS startTime,
          (b.hold_until > NOW()) AS onHold,
-         (b.scheduled_date = DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)) AS dueToday,
-         (TIMESTAMP(b.scheduled_date, b.scheduled_start_time) > UTC_TIMESTAMP() + INTERVAL 7 HOUR) AS futureStart,
-         (TIMESTAMP(b.scheduled_date, b.scheduled_start_time) <= DATE_ADD(UTC_TIMESTAMP() + INTERVAL 7 HOUR, INTERVAL 30 MINUTE)) AS assignmentWindowOpen,
+         (TIMESTAMP(b.scheduled_date, b.scheduled_start_time) > NOW()) AS futureStart,
          COALESCE(b.service_duration_minutes, s.duration_minutes, 60) AS duration
        FROM bookings b
        INNER JOIN services s ON s.id = b.service_id
@@ -66,10 +64,7 @@ export async function assignCleaner(input: {
       await connection.rollback();
       throw new AppError(404, 'Pesanan tidak ditemukan.');
     }
-    if (automatic && (
-      booking.status !== 'confirmed' || !Number(booking.dueToday) ||
-      !Number(booking.futureStart) || !Number(booking.assignmentWindowOpen)
-    )) {
+    if (automatic && (booking.status !== 'confirmed' || !Number(booking.futureStart))) {
       throw new AppError(409, 'Pesanan sudah berubah.', 'AUTO_ASSIGN_NOT_READY');
     }
     if (automatic) {
@@ -140,32 +135,28 @@ export async function assignCleaner(input: {
     if (await cleanerOnLeave(input.cleanerId, String(booking.date))) {
       throw new AppError(409, 'Petugas sedang cuti pada tanggal pesanan.', 'STAFF_ON_LEAVE');
     }
-    const start = timeToMinutes(String(booking.startTime));
-    const duration = Number(booking.duration);
-    // First consistent read comes after locking the cleaner. A concurrent
-    // assignment for this cleaner commits before this check takes its snapshot.
     const [busyRows] = await connection.execute<RowDataPacket[]>(
       `SELECT b.booking_code AS code,
-         TIME_FORMAT(b.scheduled_start_time, '%H:%i') AS startTime
+         TIME_FORMAT(b.scheduled_start_time, '%H:%i') AS startTime,
+         COALESCE(b.service_duration_minutes, s.duration_minutes, 60) AS duration
        FROM cleaner_assignments ca
        INNER JOIN bookings b ON b.id = ca.booking_id
        INNER JOIN services s ON s.id = b.service_id
-       LEFT JOIN cleaner_task_stages cts ON cts.assignment_id = ca.id
-       WHERE ca.cleaner_id = ? AND b.id <> ?
+       WHERE ca.cleaner_id = ? AND b.scheduled_date = ? AND b.id <> ?
          AND ca.link_status <> 'revoked'
-         AND b.status NOT IN ('cancelled', 'rescheduled', 'completed')
-         AND (
-           (TIMESTAMP(b.scheduled_date, b.scheduled_start_time) < TIMESTAMPADD(MINUTE, ?, TIMESTAMP(?, ?))
-            AND TIMESTAMPADD(MINUTE, COALESCE(b.service_duration_minutes, s.duration_minutes, 60),
-                TIMESTAMP(b.scheduled_date, b.scheduled_start_time)) > TIMESTAMP(?, ?))
-           OR (? AND cts.completed_at IS NULL
-               AND COALESCE(cts.started_at, cts.arrived_at, cts.departed_at) IS NOT NULL)
-         )
-       LIMIT 1`,
-      [input.cleanerId, input.bookingId, duration, booking.date, booking.startTime,
-        booking.date, booking.startTime, automatic],
+         AND b.status NOT IN ('cancelled', 'rescheduled', 'completed')`,
+      [input.cleanerId, booking.date, input.bookingId],
     );
-    const clash = busyRows[0];
+    const start = timeToMinutes(String(booking.startTime));
+    const duration = Number(booking.duration);
+    const clash = busyRows.find((row) =>
+      intervalsOverlap(
+        start,
+        duration,
+        timeToMinutes(String(row.startTime)),
+        Number(row.duration),
+      ),
+    );
     if (clash) {
       await connection.rollback();
       throw new AssignmentConflictError(
@@ -202,9 +193,10 @@ export async function assignCleaner(input: {
       const endMinutes =
         (timeToMinutes(String(row.startTime)) + Number(row.duration)) %
         (24 * 60);
+      const newStart = timeToMinutes(String(booking.startTime));
       const startBase = String(row.date) === String(booking.date) ? 0 : 24 * 60;
       const restEnd = startBase + endMinutes + breakMinutes;
-      return start < restEnd;
+      return newStart < restEnd;
     });
     if (restRecent) {
       await connection.rollback();

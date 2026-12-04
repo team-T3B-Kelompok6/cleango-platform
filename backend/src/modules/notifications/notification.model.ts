@@ -42,11 +42,10 @@ export async function insertCustomerNotification(
 
 export async function insertPaymentAcceptedNotification(
   connection: PoolConnection, userId: number, bookingId: number, code: string,
-  cancelledBooking = false,
 ): Promise<CustomerNotificationEvent> {
   const { createPaymentAcceptedNotification } = await import('../../services/notification.service.js');
   return createPaymentAcceptedNotification(
-    bindExistingDatabase(connection), userId, bookingId, code, cancelledBooking,
+    bindExistingDatabase(connection), userId, bookingId, code,
   );
 }
 

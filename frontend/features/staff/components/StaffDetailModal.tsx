@@ -1,4 +1,5 @@
 'use client';
+import { displayId } from '@/lib/display';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { DialogBody, DialogCloseContext, Modal } from '@/components/ui';
@@ -9,13 +10,13 @@ export function StaffDetailModal({
   profile,
   editForm,
   href,
-  number,
+  id,
   closeHref = '/petugas',
 }: {
   profile: ReactNode;
   editForm: ReactNode;
   href: string | null;
-  number: string;
+  id: string;
   closeHref?: string;
 }) {
   const router = useRouter();
@@ -35,7 +36,7 @@ export function StaffDetailModal({
   return (
     <Modal
       title={editing ? 'Ubah Petugas' : 'Detail Petugas'}
-      subtitle={number}
+      subtitle={'#' + displayId(id)}
       icon={editing ? 'edit' : 'person'}
       width={660}
       onClose={() => router.replace(closeHref, { scroll: false })}

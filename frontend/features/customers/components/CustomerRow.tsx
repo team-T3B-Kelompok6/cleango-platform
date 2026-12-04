@@ -1,5 +1,4 @@
 import type { RecordData } from '@/types';
-import { recordNumber } from '@/lib/display';
 import { rupiah, valueText } from '@/lib/resources';
 import { Button, StatusBadge, buttonVariants } from '@/components/ui';
 import { RecordActions } from '@/components/RecordActions';
@@ -19,9 +18,11 @@ function validEmail(value: unknown) {
 export function CustomerRow({
   item,
   edit,
+  displayNumber,
 }: {
   item: RecordData;
   edit: (item: RecordData, label?: string) => React.ReactNode;
+  displayNumber: number;
 }) {
   const joined =
     item.joined && Number.isFinite(Date.parse(String(item.joined)))
@@ -39,7 +40,7 @@ export function CustomerRow({
     <article className="flex min-w-0 flex-col rounded-card border border-line bg-surface p-16">
       <div className="min-w-0">
         <span className="flex flex-wrap items-center gap-5 text-sm leading-[1.5] text-ink-muted">
-          {recordNumber(item)} · Terdaftar sejak {joined}
+          #{displayNumber} · Terdaftar sejak {joined}
           {typeof item.active === 'boolean' && (
             <StatusBadge status={item.active ? 'Aktif' : 'Nonaktif'} />
           )}
