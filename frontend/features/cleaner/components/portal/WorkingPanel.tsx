@@ -51,15 +51,17 @@ export function WorkingPanel({
 }) {
   return (
     <>
-      <section className={cardClass + ' flex items-start gap-10'}>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl leading-[1.5] tracking-[-0.025em] break-words text-ink">
+      <section className={cardClass + ' flex flex-wrap items-start gap-12'}>
+        <div className="min-w-0 flex-[1_1_9rem]">
+          <h1 className="text-xl leading-[1.5] tracking-[-0.025em] text-ink">
             Tugas Anda
           </h1>
-          <p className="mt-1 text-xs text-ink-muted">{task.staffName}</p>
+          <p className="mt-1 break-words text-xs text-ink-muted">
+            {task.staffName}
+          </p>
           <span className={tagClass + ' mt-7'}>Order #{task.orderId}</span>
         </div>
-        <div className="ml-auto text-right">
+        <div className="min-w-0 flex-[1_1_12rem]">
           <small className="block text-xs text-ink-muted">
             {task.startedAt || !task.departedAt
               ? 'Durasi Pengerjaan'
@@ -92,7 +94,7 @@ export function WorkingPanel({
       <section className={cardClass}>
         <CustomerContact task={task} href={customerWA} />
         <div className="mt-14 flex items-start justify-between gap-12 border-t border-line pt-12">
-          <p className="flex items-start gap-6 text-sm text-ink">
+          <p className="flex min-w-0 items-start gap-6 break-words text-sm text-ink">
             <UiIcon name="pin" className={iconAccentClass + ' mt-3'} />
             {task.address}
           </p>

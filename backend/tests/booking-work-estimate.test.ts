@@ -76,14 +76,14 @@ describe('hourly booking slot capacity after merging Putra', () => {
 describe('booking duration and timestamp contract', () => {
   it('scopes bookings to the customer and reads the real start as epoch milliseconds', async () => {
     const startedAt = Date.parse('2026-10-25T09:00:00+07:00');
-    // Urutan kolom mengikuti selection repository: 32 kolom dasar, lalu
-    // startedAt, latitude, longitude. Rows dikirim sebagai array nilai.
+    // Urutan kolom mengikuti proyeksi repository, termasuk batas refund sebelum
+    // startedAt dan batas edit ulasan setelah koordinat.
     const row = [
       42, 'CG-42', '2026-10-25', '09:00', 'Deep', null, 120,
       '100000.00', '5000.00', '0.00', '105000.00', null, null, null,
       'confirmed', null, null, 1, '', 0, null, null, 0, null, null,
       'Rumah', null, 'Budi', null, null, null, '081234567890', null, 'Jl. Test',
-      startedAt, null, null,
+      null, startedAt, null, null, null,
     ];
     customerDb.query.mockResolvedValue([[row], []]);
     const rows = await listCustomerBookings(10);
@@ -96,6 +96,7 @@ describe('booking duration and timestamp contract', () => {
     );
     expect(rows[0]!.cleanerPhone).toBe('081234567890');
     expect(rows[0]!.serviceDurationMinutes).toBe(120);
+    expect(rows[0]!.startedAt).toBe(startedAt);
     expect(
       estimateWorkCompletion(
         rows[0]!.startedAt,

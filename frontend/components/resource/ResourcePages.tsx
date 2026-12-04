@@ -20,6 +20,7 @@ import {
 } from '@/components/ui';
 import { DialogTrigger } from '@/components/ui/DialogTrigger';
 import { ResourceFormServer } from '@/components/ResourceFormServer';
+import { FormErrorHighlight } from '@/components/ui/FormErrorHighlight';
 import { Summary } from '@/components/ResourceSummary';
 import { OrderList } from '@/features/orders';
 import { ServiceList } from '@/features/services';
@@ -34,7 +35,7 @@ import { listCategories } from '@/features/categories';
 import { CategoryManager } from '@/features/categories';
 import { PromoManagerServer } from '@/features/promos';
 import { UiIcon } from '@/components/ui/UiIcon';
-import { displayId } from '@/lib/display';
+import { numberAdminRecords, recordNumber } from '@/lib/display';
 import { newestOrderFirst } from '@/lib/order-flow';
 import { withOrderWorkTimes } from '@/lib/order-work-times';
 import type { Resource, RecordData, Search, Order, Service } from '@/types';
@@ -59,6 +60,8 @@ export async function ResourceListPage({
       ? await listCategories(resource)
       : [];
   let records = await list(resource);
+  if (resource === 'staff' || resource === 'customers')
+    records = numberAdminRecords(records, resource === 'customers');
   if (resource === 'orders')
     records = [...(await withOrderWorkTimes(records))].sort(newestOrderFirst);
   if (resource === 'staff') {
@@ -143,8 +146,7 @@ export async function ResourceListPage({
         item.id
       }
       subtitle={
-        '#' +
-        displayId(item.id) +
+        recordNumber(item) +
         (resource === 'services'
           ? ' · Kelola foto, tarif, durasi, dan fasilitas layanan.'
           : '')
@@ -384,7 +386,6 @@ export async function ResourceListPage({
           tab={tab}
           config={config}
           edit={edit}
-          shownFrom={shownFrom}
         />
         <FaqList
           shown={shown}
@@ -458,7 +459,8 @@ export async function ResourceDetailPage({
 export async function ResourceNewPage({ resource }: { resource: Resource }) {
   if (!resources[resource].canCreate) notFound();
   return (
-    <section className="standalone-form">
+    <section className="standalone-form" data-form-errors>
+      <FormErrorHighlight />
       <PageHeader
         title={'Tambah ' + resources[resource].singular + ' Baru'}
         description="Lengkapi informasi untuk membuat data baru."

@@ -10,7 +10,7 @@ const TONES: Record<StatusTone, { bg: string; text: string }> = {
 
 /** Status bisnis → varian warna badge. */
 export function statusTone(status: string) {
-  if (status === 'Batal') return TONES.red;
+  if (status === 'Batal' || status === 'Belum Terjadwal') return TONES.red;
   if (status === 'Nonaktif') return TONES.neutral;
   if (
     status === 'Aktif' ||

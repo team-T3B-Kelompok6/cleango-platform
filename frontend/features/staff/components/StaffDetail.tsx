@@ -14,6 +14,7 @@ const factLabelClass = 'mb-5 text-sm leading-[1.5] text-ink-muted';
 /** Profil petugas di dalam dialog detail. */
 export function StaffDetail({
   staff,
+  number,
   skills,
   status,
   phone,
@@ -23,6 +24,7 @@ export function StaffDetail({
   dataAvailable,
 }: {
   staff: Staff;
+  number: string;
   skills: string[];
   status: string;
   phone: string;
@@ -49,7 +51,7 @@ export function StaffDetail({
               {staff.name}
             </h3>
             <span className="rounded-full border border-line-strong bg-accent-soft px-7 py-1 text-xs leading-[1.65] break-words text-accent">
-              #{displayId(staff.id)}
+              {number}
             </span>
           </div>
           <StaffPhone phone={phone} href={href} />

@@ -29,8 +29,30 @@ function load(relativePath) {
   return module.exports;
 }
 const pagination = load('lib/pagination.ts');
+const { numberAdminRecords, recordNumber } = load('lib/display.ts');
 
 const records = Array.from({ length: 23 }, (_, index) => index + 1);
+const people = records.map((index) => ({ id: String(770 + index) }));
+for (const recordsInApiOrder of [people, people.toReversed()]) {
+  const numbered = numberAdminRecords(
+    recordsInApiOrder,
+    recordsInApiOrder !== people,
+  );
+  const second = pagination.paginate(numbered, 2, 5);
+  assert.deepEqual(second.shown.map(recordNumber), [
+    '#6',
+    '#7',
+    '#8',
+    '#9',
+    '#10',
+  ]);
+  const match = numbered.filter(({ id }) => id === '774');
+  assert.equal(recordNumber(pagination.paginate(match, 1, 5).shown[0]), '#4');
+  assert.deepEqual(
+    numbered.map(({ id }) => id),
+    people.map(({ id }) => id),
+  );
+}
 
 // Nomor halaman dari query string.
 assert.equal(pagination.parsePage('2'), 2);

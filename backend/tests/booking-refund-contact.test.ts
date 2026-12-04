@@ -101,15 +101,18 @@ function detailRow(overrides: Record<string, unknown> = {}) {
     recipientName: 'Customer',
     recipientPhone: null,
     cleanerName: null,
+    cleanerPhotoUrl: null,
+    cleanerPhone: null,
     cleanerCompletedBookings: null,
     address: 'Jalan QA',
+    refundDeadlineAt: null,
     promoCode: null,
     ...overrides,
   });
 }
 
 function listRow(overrides: Record<string, unknown> = {}) {
-  return [...detailRow(overrides).slice(0, 32), null, null, null];
+  return [...detailRow(overrides).slice(0, -1), null, null, null, null];
 }
 
 const bookingCalls = () =>
@@ -124,6 +127,22 @@ beforeEach(() => {
 });
 
 describe('customer booking payment method query and API regression', () => {
+  it('exposes the refund deadline in owned cancelled booking detail and list', async () => {
+    const status = 'cancelled';
+    const refundDeadlineAt = '2030-01-04T10:30:00.000Z';
+    const epoch = Date.parse(refundDeadlineAt);
+    state.rows = [detailRow({ status, refundDeadlineAt: epoch })];
+    const detail = await request(app).get('/api/customer/bookings/77')
+      .set('Authorization', `Bearer ${token}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.refundDeadlineAt).toBe(refundDeadlineAt);
+    expect(bookingCalls()[0]!.sql).toMatch(/UNIX_TIMESTAMP\(MAX\(`booking_status_history`\.`created_at`\)\)/i);
+    state.rows = [listRow({ status, refundDeadlineAt: epoch })];
+    const list = await request(app).get('/api/customer/bookings')
+      .set('Authorization', `Bearer ${token}`);
+    expect(list.status).toBe(200);
+    expect(list.body.data[0].refundDeadlineAt).toBe(refundDeadlineAt);
+  });
   it('reads only the current active Midtrans checkout for an owned pending booking', async () => {
     state.rows = [detailRow({ paymentStatus: null, paymentMethod: null })];
     const response = await request(app)

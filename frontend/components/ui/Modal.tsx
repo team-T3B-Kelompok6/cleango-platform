@@ -10,6 +10,7 @@ import {
 import { UiIcon, type UiIconName } from '@/components/ui/UiIcon';
 import { DialogCloseContext } from '@/components/ui/DialogContext';
 import { DialogHeader } from './DialogHeader';
+import { FormErrorHighlight } from './FormErrorHighlight';
 import { cn } from '@/lib/cn';
 
 /**
@@ -74,12 +75,13 @@ export function Modal({
 
   useEffect(() => {
     const dialog = ref.current;
+    if (!dialog) return;
     const previousFocus = document.activeElement as HTMLElement | null;
-    dialog?.showModal();
+    dialog.showModal();
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      dialog?.close();
+      dialog.close();
       document.body.style.overflow = old;
       previousFocus?.focus({ preventScroll: true });
     };
@@ -99,6 +101,7 @@ export function Modal({
         wide && 'wide',
         className,
       )}
+      data-form-errors
       data-closing={closing || undefined}
       style={
         width
@@ -141,6 +144,7 @@ export function Modal({
           )
         }
       />
+      <FormErrorHighlight />
       <DialogCloseContext.Provider value={requestClose}>
         {children}
       </DialogCloseContext.Provider>

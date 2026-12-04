@@ -1,6 +1,7 @@
 import { AppError } from '../lib/AppError.js';
 import {
   countUnreadByCategory,
+  findRefundDeadlineForNotification,
   insertNotification,
   listNotifications,
   markAllNotificationsRead,
@@ -57,22 +58,33 @@ export async function createCustomerNotification(
   return { ...event, notificationId: String(notificationId) };
 }
 
-export function createPaymentAcceptedNotification(
+async function refundReminder(db: NotificationExecutor, userId: number, bookingId: number) {
+  const deadline = await findRefundDeadlineForNotification(db, userId, bookingId);
+  if (!deadline || deadline.getTime() <= Date.now()) return '';
+  const time = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
+  }).format(deadline);
+  return ` Jika perlu refund, ajukan lewat Detail Pesanan sebelum ${time} WIB.`;
+}
+
+export async function createPaymentAcceptedNotification(
   db: NotificationExecutor,
   userId: number,
   bookingId: number,
   code: string,
+  cancelledBooking = false,
 ): Promise<CustomerNotificationEvent> {
   return createCustomerNotification(db, {
     userId,
     bookingId,
     type: 'payment',
     title: 'Pembayaran diterima',
-    message: `Pembayaran untuk pesanan ${code} sudah diterima.`,
+    message: `Pembayaran untuk pesanan ${code} sudah diterima.` +
+      (cancelledBooking ? await refundReminder(db, userId, bookingId) : ''),
   });
 }
 
-export function createOrderStatusNotification(
+export async function createOrderStatusNotification(
   db: NotificationExecutor,
   userId: number,
   bookingId: number,
@@ -85,7 +97,8 @@ export function createOrderStatusNotification(
     bookingId,
     type: 'order',
     title: `Status pesanan: ${label}`,
-    message: `Pesanan ${code}: ${label}.`,
+    message: `Pesanan ${code}: ${label}.` +
+      (status === 'cancelled' ? await refundReminder(db, userId, bookingId) : ''),
   });
 }
 
@@ -105,7 +118,7 @@ export function createBookingCreatedNotification(
   });
 }
 
-export function createBookingCancelledNotification(
+export async function createBookingCancelledNotification(
   db: NotificationExecutor,
   userId: number,
   bookingId: number,
@@ -116,7 +129,8 @@ export function createBookingCancelledNotification(
     bookingId,
     type: 'order',
     title: 'Pesanan dibatalkan',
-    message: `Pesanan ${bookingCode} telah dibatalkan.`,
+    message: `Pesanan ${bookingCode} telah dibatalkan.` +
+      await refundReminder(db, userId, bookingId),
   });
 }
 

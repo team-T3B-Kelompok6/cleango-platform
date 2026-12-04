@@ -29,6 +29,7 @@ export interface Staff {
   skills: string[];
   status: StaffStatus;
   completedBookings: number;
+  hasUpcomingShift: boolean;
 }
 
 // Record internal repository: kolom mentah, skills masih JSON, status database.
@@ -45,6 +46,7 @@ export interface StaffRecord {
   databaseStatus: StaffDatabaseStatus;
   active: boolean;
   completedBookings: number;
+  hasUpcomingShift: number;
 }
 
 // Field lengkap untuk INSERT; service sudah memetakan status API dan JSON skills.

@@ -118,6 +118,7 @@ export async function listMyBookings(
         canReschedule: Boolean(row.canReschedule),
         paymentStatus: row.paymentStatus ?? null,
         paymentMethod: row.paymentMethod ?? null,
+        refundDeadlineAt: row.refundDeadlineAt ?? null,
         checkoutUrl: row.checkoutUrl ?? null,
         recipientName: row.recipientName ?? null,
         recipientPhone: row.recipientPhone ?? null,
@@ -131,6 +132,7 @@ export async function listMyBookings(
             : Number(row.cleanerCompletedBookings),
         hasReview: Boolean(row.hasReview),
         reviewEditable: Boolean(row.reviewEditable),
+        reviewDeadlineAt: row.reviewDeadlineAt ?? null,
         reviewRating:
           row.reviewRating === null ? null : Number(row.reviewRating),
         reviewComment: row.reviewComment ?? null,

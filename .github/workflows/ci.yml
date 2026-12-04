@@ -1,0 +1,73 @@
+name: CleanGo CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint --workspaces --if-present
+      - run: npm run typecheck:backend
+      - run: npm run typecheck
+      - run: npm run test:backend
+        env:
+          RUN_DB_TESTS: '0'
+      - run: node frontend/scripts/check-service-image.mjs
+      - run: npm run build:backend
+      - run: npm run build:frontend
+        env:
+          NEXT_PUBLIC_API_URL: https://cleango.my.id/backend/api
+
+  container-smoke:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build --target api -f deploy/Dockerfile -t cleango-api:smoke .
+      - name: Smoke API container
+        run: |
+          docker run -d --name cleango-smoke -p 127.0.0.1:43101:3101 -e PORT=3101 -e JWT_SECRET=ci-only-placeholder-not-a-production-key cleango-api:smoke
+          trap 'docker rm -f cleango-smoke >/dev/null 2>&1' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:43101/health
+
+  publish-images:
+    needs: container-smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: ${{ matrix.target }}
+          build-args: PUBLIC_API_URL=https://cleango.my.id/backend/api
+          push: true
+          tags: ghcr.io/team-t3b-kelompok6/cleango-platform-${{ matrix.target }}:${{ github.sha }}
