@@ -30,8 +30,14 @@ export const LOGIN_COPY = {
   help: {
     trigger: 'Butuh Bantuan?',
     title: 'Bantuan masuk',
-    demo: 'Mode demo frontend: gunakan username admin dan kata sandi admin. Seluruh data adalah data uji lokal.',
-    live: 'Gunakan akun admin yang diberikan pengelola. Akun demo backend tim: admin@cleango.id dengan kata sandi 321321.',
+    steps: [
+      'Buka halaman Masuk Admin CleanGo.',
+      'Masukkan email akun admin dan kata sandi yang diberikan pengelola.',
+      'Tekan Masuk untuk membuka dashboard.',
+    ],
+    phone: '082140636747',
+    whatsappUrl: 'https://wa.me/6282140636747',
+    email: 'ahmadbintang812@gmail.com',
     logout: 'Hapus sesi dan masuk ulang',
   },
 } as const;

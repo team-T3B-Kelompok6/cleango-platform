@@ -42,6 +42,10 @@ export function PreviewPane({
   frame: RefObject<HTMLIFrameElement | null>;
   linkField: RefObject<HTMLInputElement | null>;
 }) {
+  const draftUrl =
+    active?.linkDelivery.status === 'manual_ready'
+      ? active.linkDelivery.draftUrl
+      : undefined;
   return (
     <div data-tracking-preview className={previewClass}>
       <div className={toolbarClass}>
@@ -65,14 +69,25 @@ export function PreviewPane({
           <UiIcon name="copy" />
           {copied ? 'Link Disalin' : 'Salin Link'}
         </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!active || !!busy}
-          onClick={() => active && onResend(active)}
-        >
-          {busy ? 'Mengirim…' : 'Kirim Ulang ke Petugas'}
-        </Button>
+        {draftUrl && !busy ? (
+          <a
+            className={buttonVariants({ size: 'sm', variant: 'primary' })}
+            href={draftUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Kirim Ulang ke Petugas
+          </a>
+        ) : (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!active || !!busy}
+            onClick={() => active && onResend(active)}
+          >
+            {busy ? 'Menyiapkan link…' : 'Kirim Ulang ke Petugas'}
+          </Button>
+        )}
       </div>
       {active && (
         <div className={linkStatusClass}>
@@ -80,7 +95,9 @@ export function PreviewPane({
           <p className="ml-8 inline text-xs leading-[1.65] text-ink-muted">
             {active.demo
               ? 'Pengiriman WhatsApp belum terhubung.'
-              : 'Jika pengiriman gagal, salin link untuk dikirim manual.'}
+              : draftUrl
+                ? 'Tombol kirim ulang membuka WhatsApp. Tekan kirim di sana.'
+                : 'Jika pengiriman gagal, salin link untuk dikirim manual.'}
           </p>
           {active.publicPath && (
             <input
@@ -91,19 +108,6 @@ export function PreviewPane({
               value={board.publicOrigin + active.publicPath}
               onFocus={(event) => event.target.select()}
             />
-          )}
-          {active.linkDelivery.draftUrl && (
-            <a
-              className={buttonVariants({
-                variant: 'ghost',
-                className: 'mt-7 text-xs',
-              })}
-              href={active.linkDelivery.draftUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Buka draf WhatsApp · tekan kirim untuk mengirim
-            </a>
           )}
         </div>
       )}

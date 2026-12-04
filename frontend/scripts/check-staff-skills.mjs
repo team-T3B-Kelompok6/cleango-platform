@@ -157,7 +157,12 @@ assert.deepEqual(lastPatch.skills, []);
 assert.equal(lastPatch.status, 'Tersedia');
 assert.equal(uploads, 0);
 await assert.rejects(
-  saveAction('staff', '1', {}, form(['Sanitasi', 'Cuci AC', 'Deep Cleaning Rumah'])),
+  saveAction(
+    'staff',
+    '1',
+    {},
+    form(['Sanitasi', 'Cuci AC', 'Deep Cleaning Rumah']),
+  ),
   { url: '/petugas?saved=1' },
 );
 assert.equal(writes, 2);
@@ -175,9 +180,12 @@ services = [{ id: '4', name: 'Layanan baru', active: true }];
 const updated = await staffFormProps({ resource: 'staff', record });
 assert.deepEqual(updated.skillOptions, ['Layanan baru']);
 fail = false;
-await assert.rejects(saveAction('staff', '1', {}, form(['Cuci AC', 'Layanan baru'])), {
-  url: '/petugas?saved=1',
-});
+await assert.rejects(
+  saveAction('staff', '1', {}, form(['Cuci AC', 'Layanan baru'])),
+  {
+    url: '/petugas?saved=1',
+  },
+);
 assert.deepEqual(lastPatch.skills, ['Layanan baru']);
 assert.equal(writes, 4);
 services = [];
@@ -195,6 +203,14 @@ assert.equal(writes, 5);
 assert.equal(uploads, 0);
 assert.equal(persistedPhoto, '/uploads/old.png');
 assert.ok(!('photoUrl' in lastPatch));
+const graduated = form([]);
+graduated.set('status', 'Tersedia');
+graduated.set('trainerId', '99');
+await assert.rejects(saveAction('staff', '1', {}, graduated), {
+  url: '/petugas?saved=1',
+});
+assert.equal(lastPatch.status, 'Tersedia');
+assert.ok(!('trainerId' in lastPatch));
 services = [{ id: '2', name: 'Cuci AC', active: true }];
 const invalidPhoto = form(['Cuci AC']);
 invalidPhoto.set(

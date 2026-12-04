@@ -133,7 +133,7 @@ export function StaffForm({
             </select>
             <small className={hintClass}>
               {form.training
-                ? 'Saat keluar dari training, pilih keahlian aktual trainee sebelum menyimpan.'
+                ? 'Keahlian dapat dipilih setelah mengubah status.'
                 : 'Status menentukan ketersediaan petugas pada penugasan baru.'}
             </small>
             {state.errors?.status && (

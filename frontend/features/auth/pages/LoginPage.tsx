@@ -1,12 +1,11 @@
 import { AuthLayout } from '@/components/layouts';
-import { adminDemoEnabled } from '@/lib/demo/mode';
 import { hasSession } from '@/lib/api';
 import { LoginForm, LoginHelp } from '../components';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Halaman login: hanya mengambil data sesi/demo dari server lalu menyerahkan
+ * Halaman login: hanya mengambil status sesi dari server lalu menyerahkan
  * seluruh interaksi ke komponen fitur auth.
  */
 export async function LoginPage() {
@@ -14,7 +13,7 @@ export async function LoginPage() {
 
   return (
     <AuthLayout
-      headerAction={<LoginHelp demo={adminDemoEnabled()} session={session} />}
+      headerAction={<LoginHelp session={session} />}
     >
       <LoginForm />
     </AuthLayout>

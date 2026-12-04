@@ -1,4 +1,4 @@
-import { displayId } from '@/lib/display';
+import { recordNumber } from '@/lib/display';
 import { deleteAction } from '@/app/actions';
 import { resources, valueText } from '@/lib/resources';
 import type { RecordData, Resource } from '@/types';
@@ -24,11 +24,10 @@ export function DeleteRecordButton({
     <ConfirmDialog
       label={label}
       title={label}
-      subtitle={'#' + displayId(record.id)}
+      subtitle={recordNumber(record)}
       message={
         <>
-          Hapus <strong>{name || '#' + displayId(record.id)}</strong> dari
-          daftar?
+          Hapus <strong>{name || recordNumber(record)}</strong> dari daftar?
           {resource === 'customers' && (
             <>
               {' '}

@@ -31,3 +31,19 @@ export function displayId(id: string) {
           : 'CL';
   return prefix + '-' + hash.toString(36).toUpperCase();
 }
+import type { RecordData } from '@/types';
+
+export function numberAdminRecords(
+  records: RecordData[],
+  newestFirst: boolean,
+) {
+  const ordered = newestFirst ? records.toReversed() : records;
+  return ordered.map((record, index) => ({
+    ...record,
+    numberInList: index + 1,
+  }));
+}
+
+export function recordNumber(record: RecordData) {
+  return '#' + (record.numberInList ?? displayId(record.id));
+}
